@@ -3,25 +3,41 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
 import Link from 'next/link';
 import { useParams } from 'next/navigation';
-import { ArrowLeft, Lock, MessageSquare, Send } from 'lucide-react';
+import {
+  AlertTriangle,
+  ArrowLeft,
+  CheckCircle2,
+  Lock,
+  MessageSquare,
+  Send,
+  XCircle,
+} from 'lucide-react';
 import {
   CardConditionLabels,
   ListingSaleTypeLabels,
   MAX_CHAT_MESSAGE_LENGTH,
   OrderStatusLabels,
+  type OrderView,
 } from '@pokeshop/shared';
+import { apiClient } from '@/lib/api-client';
 import { formatBrlFromCents, formatDatePtBr } from '@/lib/format';
 import { useAuth } from '@/features/auth/use-auth';
 import { NegotiationsNavLink } from '@/features/chat/components/negotiations-nav-link';
+import { useChatIndicators } from '@/features/chat/hooks/use-chat-indicators';
 import { useChatPolling } from '@/features/chat/hooks/use-chat-polling';
 
 export default function NegotiationChatPage() {
   const { orderId } = useParams<{ orderId: string }>();
   const { user, isLoading: isAuthLoading } = useAuth();
   const [draft, setDraft] = useState('');
+  const [pendingAction, setPendingAction] = useState<'sell' | 'cancel' | null>(null);
+  const [isSubmittingAction, setIsSubmittingAction] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [actionFeedback, setActionFeedback] = useState<string | null>(null);
   const threadEndRef = useRef<HTMLDivElement | null>(null);
 
-  const { room, messages, isLoading, isSending, error, sendError, sendMessage } =
+  const { indicators, refresh: refreshIndicators } = useChatIndicators(Boolean(user));
+  const { room, messages, isLoading, isSending, error, sendError, sendMessage, reload } =
     useChatPolling(orderId, Boolean(user));
 
   const lastMessageId =
@@ -59,6 +75,43 @@ export default function NegotiationChatPage() {
       : room.buyer.name
     : '';
   const isChatOpen = room?.status === 'NEGOCIACAO_ABERTA';
+  const inactivityWarningAlert = room
+    ? (indicators?.alerts ?? []).find(
+        (alert) =>
+          alert.orderId === room.orderId &&
+          alert.type === 'NEGOTIATION_INACTIVITY_WARNING' &&
+          alert.readAt === null
+      ) ?? null
+    : null;
+
+  async function handleSellerAction(action: 'sell' | 'cancel') {
+    if (!room || isSubmittingAction) return;
+    setActionError(null);
+    setActionFeedback(null);
+    setIsSubmittingAction(true);
+
+    try {
+      await apiClient<OrderView>(
+        `/orders/${encodeURIComponent(room.orderId)}/${action}`,
+        { method: 'POST' }
+      );
+      setPendingAction(null);
+      setActionFeedback(
+        action === 'sell'
+          ? 'Venda concluída! O exemplar foi marcado como vendido e retirado da loja.'
+          : 'Negociação cancelada. O exemplar retornou para a loja como disponível.'
+      );
+      await Promise.all([reload(), refreshIndicators()]);
+    } catch (actionErr) {
+      setActionError(
+        actionErr instanceof Error
+          ? actionErr.message
+          : 'Não foi possível atualizar o estado da negociação.'
+      );
+    } finally {
+      setIsSubmittingAction(false);
+    }
+  }
 
   return (
     <div className="detail-shell">
@@ -150,6 +203,85 @@ export default function NegotiationChatPage() {
                 Combine frete, embalagem e pagamento externo diretamente neste chat.
               </p>
 
+              {!isBuyer && isChatOpen && (
+                <div className="chat-seller-actions">
+                  {pendingAction === null ? (
+                    <>
+                      <button
+                        type="button"
+                        className="order-accept-btn"
+                        onClick={() => {
+                          setActionError(null);
+                          setPendingAction('sell');
+                        }}
+                        disabled={isSubmittingAction}
+                      >
+                        <CheckCircle2 size={15} aria-hidden="true" />
+                        <span>Marcar como vendido</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="listing-cancel-btn"
+                        onClick={() => {
+                          setActionError(null);
+                          setPendingAction('cancel');
+                        }}
+                        disabled={isSubmittingAction}
+                      >
+                        <XCircle size={15} aria-hidden="true" />
+                        <span>Cancelar negociação</span>
+                      </button>
+                    </>
+                  ) : (
+                    <div className="chat-confirm-box" role="region" aria-label="Confirmação da ação">
+                      <p>
+                        {pendingAction === 'sell'
+                          ? 'Confirma que pagamento e entrega externos foram concluídos? Esta ação marca o anúncio como VENDIDO em definitivo.'
+                          : 'Confirma o cancelamento da negociação? O chat será encerrado e o anúncio voltará a ficar DISPONÍVEL na loja.'}
+                      </p>
+                      <div className="order-confirm-actions">
+                        <button
+                          type="button"
+                          className={
+                            pendingAction === 'sell'
+                              ? 'order-accept-btn'
+                              : 'listing-cancel-btn'
+                          }
+                          onClick={() => void handleSellerAction(pendingAction)}
+                          disabled={isSubmittingAction}
+                        >
+                          {isSubmittingAction
+                            ? 'Processando…'
+                            : pendingAction === 'sell'
+                              ? 'Confirmar venda'
+                              : 'Confirmar cancelamento'}
+                        </button>
+                        <button
+                          type="button"
+                          className="order-secondary-btn"
+                          onClick={() => setPendingAction(null)}
+                          disabled={isSubmittingAction}
+                        >
+                          Voltar
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {actionFeedback && (
+                <div className="listing-feedback-banner chat-action-feedback" role="status">
+                  <span>{actionFeedback}</span>
+                </div>
+              )}
+
+              {actionError && (
+                <div className="auth-alert chat-action-feedback" role="alert">
+                  {actionError}
+                </div>
+              )}
+
               <Link
                 className="listing-view-link chat-context-link"
                 href={`/listings/${encodeURIComponent(room.listing.id)}`}
@@ -167,6 +299,13 @@ export default function NegotiationChatPage() {
                   </p>
                 </div>
               </header>
+
+              {isChatOpen && inactivityWarningAlert && (
+                <div className="chat-inactivity-banner" role="alert">
+                  <AlertTriangle size={16} aria-hidden="true" />
+                  <span>{inactivityWarningAlert.message}</span>
+                </div>
+              )}
 
               <div
                 className="chat-messages-list"
@@ -241,8 +380,9 @@ export default function NegotiationChatPage() {
                 <div className="chat-closed-notice" role="status">
                   <Lock size={16} aria-hidden="true" />
                   <span>
-                    Esta negociação foi encerrada. O histórico permanece disponível para
-                    consulta.
+                    {room.status === 'VENDIDO'
+                      ? 'Venda concluída — exemplar marcado como vendido. O histórico permanece disponível para consulta.'
+                      : 'Esta negociação foi encerrada. O histórico permanece disponível para consulta.'}
                   </span>
                 </div>
               )}

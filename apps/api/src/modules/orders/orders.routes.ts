@@ -12,10 +12,12 @@ import {
   type OrdersRepository,
 } from './orders.repository.js';
 import {
+  cancelOpenNegotiation,
   confirmFixedPriceReservation,
   declineFixedPriceReservation,
   getOrderDetails,
   listUserOrders,
+  markOrderAsSold,
   OrderError,
   reserveFixedPriceListing,
 } from './orders.service.js';
@@ -196,6 +198,82 @@ export const ordersRoutes: FastifyPluginAsyncZod<OrdersRoutesOptions> = async (
           clock
         );
         return reply.code(200).send(declined);
+      } catch (error) {
+        if (
+          error instanceof OrderError &&
+          (error.statusCode === 403 ||
+            error.statusCode === 404 ||
+            error.statusCode === 409)
+        ) {
+          return reply.code(error.statusCode).send({ message: error.message });
+        }
+        throw error;
+      }
+    }
+  );
+
+  fastify.post(
+    '/orders/:id/sell',
+    {
+      preHandler: [fastify.authenticate],
+      schema: {
+        params: orderIdParamsSchema,
+        response: {
+          200: orderResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const sold = await markOrderAsSold(
+          request.params.id,
+          request.user.sub,
+          repository,
+          clock
+        );
+        return reply.code(200).send(sold);
+      } catch (error) {
+        if (
+          error instanceof OrderError &&
+          (error.statusCode === 403 ||
+            error.statusCode === 404 ||
+            error.statusCode === 409)
+        ) {
+          return reply.code(error.statusCode).send({ message: error.message });
+        }
+        throw error;
+      }
+    }
+  );
+
+  fastify.post(
+    '/orders/:id/cancel',
+    {
+      preHandler: [fastify.authenticate],
+      schema: {
+        params: orderIdParamsSchema,
+        response: {
+          200: orderResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+          409: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const cancelled = await cancelOpenNegotiation(
+          request.params.id,
+          request.user.sub,
+          repository,
+          clock
+        );
+        return reply.code(200).send(cancelled);
       } catch (error) {
         if (
           error instanceof OrderError &&

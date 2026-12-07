@@ -6,10 +6,10 @@
 
 **Status:** ready-for-agent
 
-- [ ] Após concluir pagamento e entrega externos, o vendedor consegue marcar o anúncio como `VENDIDO`.
-- [ ] `VENDIDO` é final e remove o anúncio da loja.
-- [ ] O vendedor consegue cancelar manualmente a negociação em `NEGOCIACAO_ABERTA`, retornando o anúncio imediatamente a `DISPONIVEL` sem aguardar o timeout de inatividade.
-- [ ] Aos 25 dias sem mensagens no chat em `NEGOCIACAO_ABERTA`, ambas as partes recebem o alerta in-app definido no SPEC.
-- [ ] Aos 30 dias sem novas mensagens no chat, se o vendedor não marcou como vendido, a negociação é cancelada e o anúncio retorna a `DISPONIVEL`. Qualquer mensagem enviada reinicia o contador.
-- [ ] Um anúncio já `VENDIDO` não é reaberto por um job de timeout.
-- [ ] Jobs são repetíveis sem gerar alertas duplicados ou transições inconsistentes; testes usam relógio controlado.
+- [x] Após concluir pagamento e entrega externos, o vendedor consegue marcar o anúncio como `VENDIDO`.
+- [x] `VENDIDO` é final e remove o anúncio da loja.
+- [x] O vendedor consegue cancelar manualmente a negociação em `NEGOCIACAO_ABERTA`, retornando o anúncio imediatamente a `DISPONIVEL` sem aguardar o timeout de inatividade.
+- [x] Aos 25 dias sem mensagens no chat em `NEGOCIACAO_ABERTA`, ambas as partes recebem o alerta in-app definido no SPEC.
+- [x] Aos 30 dias sem novas mensagens no chat, se o vendedor não marcou como vendido, a negociação é cancelada e o anúncio retorna a `DISPONIVEL`. Qualquer mensagem enviada reinicia o contador.
+- [x] Um anúncio já `VENDIDO` não é reaberto por um job de timeout.
+- [x] Jobs são repetíveis sem gerar alertas duplicados ou transições inconsistentes; testes usam relógio controlado.

@@ -748,6 +748,30 @@ export default function ListingDetailPage() {
                 </div>
               )}
 
+              {listing.status === "VENDIDO" && (
+                <div className="order-status-panel is-sold">
+                  <div className="order-status-heading">
+                    <CheckCircle2 size={16} aria-hidden="true" />
+                    <strong>Exemplar vendido</strong>
+                  </div>
+                  <p>
+                    Esta negociação foi concluída e o anúncio foi removido da
+                    loja.
+                  </p>
+                  {(isOwner || isActiveBuyer) && listing.activeOrder && (
+                    <div className="order-confirm-actions">
+                      <Link
+                        className="chat-open-link"
+                        href={`/negociacoes/${encodeURIComponent(listing.activeOrder.id)}`}
+                      >
+                        <MessageSquare size={14} aria-hidden="true" />
+                        <span>Ver histórico do chat</span>
+                      </Link>
+                    </div>
+                  )}
+                </div>
+              )}
+
               <dl className="detail-facts">
                 <div>
                   <dt>Vendedor</dt>

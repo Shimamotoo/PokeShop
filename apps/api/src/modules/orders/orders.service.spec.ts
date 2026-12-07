@@ -7,10 +7,12 @@ import type {
   StoredOrderRecord,
 } from './orders.repository.js';
 import {
+  cancelOpenNegotiation,
   confirmFixedPriceReservation,
   declineFixedPriceReservation,
   getOrderDetails,
   listUserOrders,
+  markOrderAsSold,
   OrderError,
   reserveFixedPriceListing,
 } from './orders.service.js';
@@ -139,6 +141,54 @@ function createFakeOrdersRepository(seed?: {
 
       const listing = listings.find((item) => item.id === order.listingId);
       if (!listing || listing.status !== 'AGUARDANDO_CONFIRMACAO') {
+        return null;
+      }
+
+      listing.status = 'DISPONIVEL';
+      order.status = 'CANCELADO';
+      order.cancelledAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'DISPONIVEL';
+
+      return order;
+    },
+
+    async markOrderSoldAtomically(orderId, now) {
+      if (seed?.simulateRaceConflict) {
+        return null;
+      }
+
+      const order = orders.find((item) => item.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') {
+        return null;
+      }
+
+      const listing = listings.find((item) => item.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') {
+        return null;
+      }
+
+      listing.status = 'VENDIDO';
+      order.status = 'VENDIDO';
+      order.soldAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'VENDIDO';
+
+      return order;
+    },
+
+    async cancelOpenNegotiationAtomically(orderId, now) {
+      if (seed?.simulateRaceConflict) {
+        return null;
+      }
+
+      const order = orders.find((item) => item.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') {
+        return null;
+      }
+
+      const listing = listings.find((item) => item.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') {
         return null;
       }
 
@@ -403,5 +453,128 @@ describe('Serviço de pedidos/reservas (orders.service)', () => {
 
     const strangerOrders = await listUserOrders(strangerId, { role: 'all' }, repo);
     assert.equal(strangerOrders.length, 0);
+  });
+
+  it('markOrderAsSold conclui negociação aberta como VENDIDO, exige vendedor e bloqueia reabertura/conflito', async () => {
+    const listing = createSampleListing();
+    const order = createPendingOrder(listing, new Date('2026-11-01T10:00:00.000Z'));
+    const repo = createFakeOrdersRepository({ listings: [listing], orders: [order] });
+    const confirmNow = new Date('2026-11-02T12:00:00.000Z');
+    const soldNow = new Date('2026-11-05T18:45:00.000Z');
+
+    await assert.rejects(
+      () => markOrderAsSold(randomUUID(), sellerId, repo, () => soldNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 404
+    );
+
+    // Ainda AGUARDANDO_CONFIRMACAO -> 409
+    await assert.rejects(
+      () => markOrderAsSold(order.id, sellerId, repo, () => soldNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 409
+    );
+
+    await confirmFixedPriceReservation(order.id, sellerId, repo, () => confirmNow);
+
+    // Comprador e terceiro não podem concluir a venda -> 403
+    await assert.rejects(
+      () => markOrderAsSold(order.id, buyerId, repo, () => soldNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 403
+    );
+    await assert.rejects(
+      () => markOrderAsSold(order.id, strangerId, repo, () => soldNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 403
+    );
+
+    const sold = await markOrderAsSold(order.id, sellerId, repo, () => soldNow);
+    assert.equal(sold.status, 'VENDIDO');
+    assert.equal(sold.soldAt, '2026-11-05T18:45:00.000Z');
+    assert.equal(sold.listing.status, 'VENDIDO');
+    assert.equal(listing.status, 'VENDIDO');
+
+    // VENDIDO é estado final -> nova tentativa retorna 409
+    await assert.rejects(
+      () => markOrderAsSold(order.id, sellerId, repo, () => soldNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 409
+    );
+
+    // Corrida concorrente TOCTOU -> 409
+    const raceListing = createSampleListing();
+    const raceOrder = createPendingOrder(
+      raceListing,
+      new Date('2026-11-01T10:00:00.000Z')
+    );
+    raceListing.status = 'NEGOCIACAO_ABERTA';
+    raceOrder.status = 'NEGOCIACAO_ABERTA';
+    raceOrder.listing.status = 'NEGOCIACAO_ABERTA';
+    const raceRepo = createFakeOrdersRepository({
+      listings: [raceListing],
+      orders: [raceOrder],
+      simulateRaceConflict: true,
+    });
+
+    await assert.rejects(
+      () => markOrderAsSold(raceOrder.id, sellerId, raceRepo, () => soldNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 409
+    );
+  });
+
+  it('cancelOpenNegotiation permite apenas ao vendedor cancelar em NEGOCIACAO_ABERTA, voltando a DISPONIVEL, e nunca reabre VENDIDO', async () => {
+    const listing = createSampleListing();
+    const order = createPendingOrder(listing, new Date('2026-11-01T10:00:00.000Z'));
+    const repo = createFakeOrdersRepository({ listings: [listing], orders: [order] });
+    const confirmNow = new Date('2026-11-02T12:00:00.000Z');
+    const cancelNow = new Date('2026-11-04T09:30:00.000Z');
+
+    await assert.rejects(
+      () => cancelOpenNegotiation(randomUUID(), sellerId, repo, () => cancelNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 404
+    );
+
+    // Ainda AGUARDANDO_CONFIRMACAO -> 409
+    await assert.rejects(
+      () => cancelOpenNegotiation(order.id, sellerId, repo, () => cancelNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 409
+    );
+
+    await confirmFixedPriceReservation(order.id, sellerId, repo, () => confirmNow);
+
+    // Comprador e terceiro -> 403
+    await assert.rejects(
+      () => cancelOpenNegotiation(order.id, buyerId, repo, () => cancelNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 403
+    );
+    await assert.rejects(
+      () => cancelOpenNegotiation(order.id, strangerId, repo, () => cancelNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 403
+    );
+
+    const cancelled = await cancelOpenNegotiation(
+      order.id,
+      sellerId,
+      repo,
+      () => cancelNow
+    );
+    assert.equal(cancelled.status, 'CANCELADO');
+    assert.equal(cancelled.cancelledAt, '2026-11-04T09:30:00.000Z');
+    assert.equal(cancelled.listing.status, 'DISPONIVEL');
+    assert.equal(listing.status, 'DISPONIVEL');
+
+    // Pedido já VENDIDO não pode ser cancelado -> 409
+    const soldListing = createSampleListing({ status: 'VENDIDO' });
+    const soldOrder = createPendingOrder(
+      soldListing,
+      new Date('2026-11-01T10:00:00.000Z')
+    );
+    soldListing.status = 'VENDIDO';
+    soldOrder.status = 'VENDIDO';
+    soldOrder.soldAt = new Date('2026-11-03T10:00:00.000Z');
+    soldOrder.listing.status = 'VENDIDO';
+    repo.listings.push(soldListing);
+    repo.orders.push(soldOrder);
+
+    await assert.rejects(
+      () => cancelOpenNegotiation(soldOrder.id, sellerId, repo, () => cancelNow),
+      (err: unknown) => err instanceof OrderError && err.statusCode === 409
+    );
   });
 });

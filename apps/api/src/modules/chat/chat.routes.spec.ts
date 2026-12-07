@@ -380,6 +380,44 @@ describe('Rotas HTTP de chat privado e indicadores (/orders/:orderId/chat e /cha
     async expireOrderAtomically() {
       return false;
     },
+    async markOrderSoldAtomically(orderId, now) {
+      const order = testOrders.find((o) => o.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') return null;
+      const listing = testListings.find((l) => l.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      listing.status = 'VENDIDO';
+      listing.updatedAt = now;
+      order.status = 'VENDIDO';
+      order.soldAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'VENDIDO';
+
+      const room = testChatRooms.find((r) => r.orderId === order.id);
+      if (room) {
+        room.status = 'VENDIDO';
+      }
+      return order;
+    },
+    async cancelOpenNegotiationAtomically(orderId, now) {
+      const order = testOrders.find((o) => o.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') return null;
+      const listing = testListings.find((l) => l.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      listing.status = 'DISPONIVEL';
+      listing.updatedAt = now;
+      order.status = 'CANCELADO';
+      order.cancelledAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'DISPONIVEL';
+
+      const room = testChatRooms.find((r) => r.orderId === order.id);
+      if (room) {
+        room.status = 'CANCELADO';
+      }
+      return order;
+    },
   };
 
   const fallbackProposalsRepo: ProposalsRepository = {

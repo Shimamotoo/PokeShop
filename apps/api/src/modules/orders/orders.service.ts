@@ -169,6 +169,89 @@ export async function declineFixedPriceReservation(
   return toOrderView(declined);
 }
 
+export async function cancelOpenNegotiation(
+  orderId: string,
+  requesterUserId: string,
+  repository: OrdersRepository,
+  clock: Clock = () => new Date()
+): Promise<OrderView> {
+  const existing = await repository.findOrderById(orderId);
+  if (!existing) {
+    throw new OrderError('Negociação não encontrada.', 404);
+  }
+
+  if (existing.buyerId === requesterUserId) {
+    throw new OrderError(
+      'Apenas o vendedor pode cancelar a negociação aberta.',
+      403
+    );
+  }
+
+  if (existing.sellerId !== requesterUserId) {
+    throw new OrderError(
+      'Apenas o vendedor responsável pode cancelar esta negociação.',
+      403
+    );
+  }
+
+  if (existing.status !== 'NEGOCIACAO_ABERTA') {
+    throw new OrderError(
+      'Apenas negociações com status NEGOCIACAO_ABERTA podem ser canceladas.',
+      409
+    );
+  }
+
+  const cancelled = await repository.cancelOpenNegotiationAtomically(
+    orderId,
+    clock()
+  );
+  if (!cancelled) {
+    throw new OrderError(
+      'Não foi possível cancelar a negociação porque o estado foi alterado.',
+      409
+    );
+  }
+
+  return toOrderView(cancelled);
+}
+
+export async function markOrderAsSold(
+  orderId: string,
+  requesterUserId: string,
+  repository: OrdersRepository,
+  clock: Clock = () => new Date()
+): Promise<OrderView> {
+
+  const existing = await repository.findOrderById(orderId);
+  if (!existing) {
+    throw new OrderError('Negociação não encontrada.', 404);
+  }
+
+  if (existing.sellerId !== requesterUserId) {
+    throw new OrderError(
+      'Apenas o vendedor responsável pode concluir esta venda.',
+      403
+    );
+  }
+
+  if (existing.status !== "NEGOCIACAO_ABERTA") {
+    throw new OrderError(
+      'O status do pedido precisa estar em aberto.',
+      409
+    );
+  }
+
+  const pedido = await repository.markOrderSoldAtomically(orderId, clock());
+
+  if (pedido === null) {
+    throw new OrderError(
+      'Erro ao processar compra, o pedido ja foi concluido.',
+      409
+    );
+  }
+  return toOrderView(pedido)
+}
+
 export async function listUserOrders(
   userId: string,
   query: ListOrdersQuery,
