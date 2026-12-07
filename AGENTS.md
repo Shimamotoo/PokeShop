@@ -22,7 +22,7 @@ Antes de implementar ou modificar interfaces, consulte as skills de design dispo
 - Não tome decisões importantes de identidade visual silenciosamente.
 - Para novas páginas ou mudanças significativas de layout, apresente uma proposta visual e aguarde aprovação antes de implementar.
 
-Veja `docs/agents/ui-ux.md`.
+Veja `docs/agents/DESIGN.md`.
 
 ### Pragmatic Learning
 
