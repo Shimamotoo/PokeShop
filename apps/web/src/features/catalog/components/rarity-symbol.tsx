@@ -57,17 +57,27 @@ export function resolveRarityKind(rarity: string): RarityKind {
 type RaritySymbolProps = {
   rarity: string;
   size?: 'sm' | 'md';
+  surface?: 'dark' | 'paper';
 };
 
-export function RaritySymbol({ rarity, size = 'sm' }: RaritySymbolProps) {
+export function RaritySymbol({
+  rarity,
+  size = 'sm',
+  surface = 'dark',
+}: RaritySymbolProps) {
   const kind = resolveRarityKind(rarity);
   const scale = size === 'md' ? 1.18 : 1;
+  const standardTone =
+    surface === 'paper' ? 'text-ink-on-light-muted' : 'text-ink-on-dark-muted';
+  const rareTone =
+    surface === 'paper' ? 'text-ink-on-light' : 'text-ink-on-dark';
+  const goldTone = surface === 'paper' ? 'text-accent-active' : 'text-accent';
 
   if (kind === 'common') {
     const dim = Math.round(11 * scale);
     return (
       <svg
-        className="rarity-symbol rarity-tone-standard"
+        className={`shrink-0 block ${standardTone}`}
         width={dim}
         height={dim}
         viewBox="0 0 12 12"
@@ -82,7 +92,7 @@ export function RaritySymbol({ rarity, size = 'sm' }: RaritySymbolProps) {
     const dim = Math.round(11 * scale);
     return (
       <svg
-        className="rarity-symbol rarity-tone-standard"
+        className={`shrink-0 block ${standardTone}`}
         width={dim}
         height={dim}
         viewBox="0 0 12 12"
@@ -95,11 +105,10 @@ export function RaritySymbol({ rarity, size = 'sm' }: RaritySymbolProps) {
 
   if (kind === 'rare' || kind === 'illustration-rare' || kind === 'special') {
     const dim = Math.round(12 * scale);
-    const toneClass =
-      kind === 'rare' ? 'rarity-tone-rare' : 'rarity-tone-gold';
+    const toneClass = kind === 'rare' ? rareTone : goldTone;
     return (
       <svg
-        className={`rarity-symbol ${toneClass}`}
+        className={`shrink-0 block ${toneClass}`}
         width={dim}
         height={dim}
         viewBox="0 0 12 12"
@@ -119,14 +128,14 @@ export function RaritySymbol({ rarity, size = 'sm' }: RaritySymbolProps) {
     const height = Math.round(13 * scale);
     const toneClass =
       kind === 'double-rare'
-        ? 'rarity-tone-rare'
+        ? rareTone
         : kind === 'ultra-rare'
-          ? 'rarity-tone-ultra'
-          : 'rarity-tone-gold';
+          ? rareTone
+          : goldTone;
 
     return (
       <svg
-        className={`rarity-symbol ${toneClass}`}
+        className={`shrink-0 block ${toneClass}`}
         width={width}
         height={height}
         viewBox="0 0 21 14"
@@ -146,7 +155,7 @@ export function RaritySymbol({ rarity, size = 'sm' }: RaritySymbolProps) {
   const height = Math.round(16 * scale);
   return (
     <svg
-      className="rarity-symbol rarity-tone-gold"
+      className={`shrink-0 block ${goldTone}`}
       width={width}
       height={height}
       viewBox="0 0 22 18"
