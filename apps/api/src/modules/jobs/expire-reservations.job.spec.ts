@@ -127,6 +127,36 @@ function createInMemoryOrderStore(seed: {
       return order;
     },
 
+    async markOrderSoldAtomically(orderId, now) {
+      const order = orders.find((item) => item.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      const listing = listings.find((item) => item.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      listing.status = 'VENDIDO';
+      order.status = 'VENDIDO';
+      order.soldAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'VENDIDO';
+      return order;
+    },
+
+    async cancelOpenNegotiationAtomically(orderId, now) {
+      const order = orders.find((item) => item.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      const listing = listings.find((item) => item.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      listing.status = 'DISPONIVEL';
+      order.status = 'CANCELADO';
+      order.cancelledAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'DISPONIVEL';
+      return order;
+    },
+
     async findExpiredPendingOrderIds(cutoffDate) {
       return orders
         .filter(

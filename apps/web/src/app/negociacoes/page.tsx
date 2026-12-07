@@ -30,6 +30,10 @@ export default function NegotiationsPage() {
   const [orders, setOrders] = useState<OrderView[]>([]);
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
   const [busyOrderId, setBusyOrderId] = useState<string | null>(null);
+  const [confirmingAction, setConfirmingAction] = useState<{
+    orderId: string;
+    action: 'sell' | 'cancel';
+  } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<string | null>(null);
 
@@ -63,7 +67,10 @@ export default function NegotiationsPage() {
     return () => controller.abort();
   }, [user, loadOrders]);
 
-  async function handleSellerDecision(orderId: string, decision: 'confirm' | 'decline') {
+  async function handleSellerDecision(
+    orderId: string,
+    decision: 'confirm' | 'decline' | 'sell' | 'cancel'
+  ) {
     setBusyOrderId(orderId);
     setError(null);
     setFeedback(null);
@@ -71,10 +78,15 @@ export default function NegotiationsPage() {
       await apiClient<OrderView>(`/orders/${encodeURIComponent(orderId)}/${decision}`, {
         method: 'POST',
       });
+      setConfirmingAction(null);
       setFeedback(
         decision === 'confirm'
           ? 'Disponibilidade confirmada! A negociação foi aberta.'
-          : 'Solicitação recusada. O exemplar voltou a ficar disponível na loja.'
+          : decision === 'decline'
+            ? 'Solicitação recusada. O exemplar voltou a ficar disponível na loja.'
+            : decision === 'sell'
+              ? 'Venda concluída! O exemplar foi marcado como vendido e retirado da loja.'
+              : 'Negociação cancelada. O exemplar voltou a ficar disponível na loja.'
       );
       await loadOrders();
       await refreshIndicators();
@@ -82,7 +94,7 @@ export default function NegotiationsPage() {
       setError(
         decisionErr instanceof Error
           ? decisionErr.message
-          : 'Não foi possível atualizar a solicitação.'
+          : 'Não foi possível atualizar a negociação.'
       );
     } finally {
       setBusyOrderId(null);
@@ -319,7 +331,8 @@ export default function NegotiationsPage() {
                             </Link>
 
                             {(order.status === 'NEGOCIACAO_ABERTA' ||
-                              order.status === 'VENDIDO') && (
+                              order.status === 'VENDIDO' ||
+                              (order.status === 'CANCELADO' && Boolean(order.chatRoomId))) && (
                                 <Link
                                   className="chat-open-link"
                                   href={`/negociacoes/${encodeURIComponent(order.id)}`}
@@ -331,6 +344,74 @@ export default function NegotiationsPage() {
                                       : 'Ver histórico'}
                                   </span>
                                 </Link>
+                              )}
+
+                            {activeTab === 'seller' &&
+                              order.status === 'NEGOCIACAO_ABERTA' && (
+                                confirmingAction?.orderId === order.id ? (
+                                  <div className="listing-row-confirm">
+                                    <button
+                                      type="button"
+                                      className={
+                                        confirmingAction.action === 'sell'
+                                          ? 'order-accept-btn'
+                                          : 'listing-cancel-btn'
+                                      }
+                                      onClick={() =>
+                                        handleSellerDecision(
+                                          order.id,
+                                          confirmingAction.action
+                                        )
+                                      }
+                                      disabled={busyOrderId === order.id}
+                                    >
+                                      {busyOrderId === order.id
+                                        ? 'Processando…'
+                                        : confirmingAction.action === 'sell'
+                                          ? 'Confirmar venda'
+                                          : 'Confirmar cancelamento'}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="order-secondary-btn"
+                                      onClick={() => setConfirmingAction(null)}
+                                      disabled={busyOrderId === order.id}
+                                    >
+                                      Voltar
+                                    </button>
+                                  </div>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="order-accept-btn"
+                                      onClick={() =>
+                                        setConfirmingAction({
+                                          orderId: order.id,
+                                          action: 'sell',
+                                        })
+                                      }
+                                      disabled={busyOrderId === order.id}
+                                    >
+                                      <CheckCircle2 size={14} aria-hidden="true" />
+                                      <span>Marcar como vendido</span>
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="listing-cancel-btn"
+                                      onClick={() =>
+                                        setConfirmingAction({
+                                          orderId: order.id,
+                                          action: 'cancel',
+                                        })
+                                      }
+                                      disabled={busyOrderId === order.id}
+                                    >
+                                      <XCircle size={14} aria-hidden="true" />
+                                      <span>Cancelar</span>
+                                    </button>
+                                  </>
+                                )
                               )}
 
                             {activeTab === 'seller' &&

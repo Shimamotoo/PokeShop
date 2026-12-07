@@ -14,6 +14,7 @@ import type {
   StoredListingRecord,
 } from '../listings/listings.repository.js';
 import type { S3StorageProvider } from '../listings/s3-storage.provider.js';
+import type { ChatRepository } from '../chat/chat.repository.js';
 import type {
   OrdersRepository,
   StoredOrderRecord,
@@ -315,6 +316,36 @@ describe('Rotas HTTP de reserva e confirmação por preço fixo (/orders)', () =
       order.listing.status = 'DISPONIVEL';
       return order;
     },
+    async markOrderSoldAtomically(orderId, now) {
+      const order = testOrders.find((o) => o.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      const listing = testListings.find((l) => l.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      listing.status = 'VENDIDO';
+      listing.updatedAt = now;
+      order.status = 'VENDIDO';
+      order.soldAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'VENDIDO';
+      return order;
+    },
+    async cancelOpenNegotiationAtomically(orderId, now) {
+      const order = testOrders.find((o) => o.id === orderId);
+      if (!order || order.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      const listing = testListings.find((l) => l.id === order.listingId);
+      if (!listing || listing.status !== 'NEGOCIACAO_ABERTA') return null;
+
+      listing.status = 'DISPONIVEL';
+      listing.updatedAt = now;
+      order.status = 'CANCELADO';
+      order.cancelledAt = now;
+      order.updatedAt = now;
+      order.listing.status = 'DISPONIVEL';
+      return order;
+    },
     async findExpiredPendingOrderIds(cutoffDate) {
       return testOrders
         .filter(
@@ -338,6 +369,56 @@ describe('Rotas HTTP de reserva e confirmação por preço fixo (/orders)', () =
       order.updatedAt = now;
       order.listing.status = 'DISPONIVEL';
       return true;
+    },
+  };
+
+  const fallbackChatRepo: ChatRepository = {
+    async findRoomContextByOrderId(orderId) {
+      const order = testOrders.find((o) => o.id === orderId);
+      if (!order || !order.chatRoom) return null;
+      return {
+        id: order.chatRoom.id,
+        orderId: order.id,
+        status: order.status,
+        buyerId: order.buyerId,
+        sellerId: order.sellerId,
+        buyer: order.buyer,
+        seller: order.seller,
+        lastMessageAt: order.updatedAt,
+        buyerLastReadAt: null,
+        sellerLastReadAt: null,
+        listing: order.listing,
+      };
+    },
+    async findMessagesByRoomId() {
+      return [];
+    },
+    async createMessageAtomically(input) {
+      const sender = testUsers.find((u) => u.id === input.senderId);
+      return {
+        id: randomUUID(),
+        chatRoomId: input.chatRoomId,
+        senderId: input.senderId,
+        senderName: sender?.name ?? 'Usuário',
+        content: input.content,
+        createdAt: input.now,
+      };
+    },
+    async markRoomAsRead(input) {
+      return input.now;
+    },
+    async getIndicatorsForUser() {
+      return {
+        unreadByOrder: [],
+        unreadStatusAlertsCount: 0,
+        alerts: [],
+      };
+    },
+    async markNotificationAsRead() {
+      return false;
+    },
+    async markAllNotificationsAsRead() {
+      return 0;
     },
   };
 
@@ -372,6 +453,9 @@ describe('Rotas HTTP de reserva e confirmação por preço fixo (/orders)', () =
             },
             orders: {
               ordersRepository: fallbackOrdersRepo,
+            },
+            chat: {
+              chatRepository: fallbackChatRepo,
             },
           }),
     });
@@ -660,5 +744,168 @@ describe('Rotas HTTP de reserva e confirmação por preço fixo (/orders)', () =
     assert.equal(secondBuyerList.statusCode, 200);
     assert.equal(secondBuyerList.json().items.length, 1);
     assert.equal(secondBuyerList.json().items[0].id, secondOrderId);
+  });
+
+  it('POST /orders/:id/sell marca como VENDIDO (estado final), remove da loja e bloqueia envio no chat/cancelamento/nova reserva', async () => {
+    const seller = await registerAndLogin('Sabrina Saffron', 'sabrina@pokeshop.br');
+    const buyer = await registerAndLogin('Red Pallet', 'red@pokeshop.br');
+    const stranger = await registerAndLogin('Blue Pallet', 'blue@pokeshop.br');
+
+    const listing = await createListingAs(seller.token, seller.user.id);
+
+    const reserveRes = await app.inject({
+      method: 'POST',
+      url: '/orders',
+      headers: { authorization: `Bearer ${buyer.token}` },
+      payload: { listingId: listing.id },
+    });
+    assert.equal(reserveRes.statusCode, 201);
+    const orderId = reserveRes.json().id as string;
+
+    const confirmRes = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/confirm`,
+      headers: { authorization: `Bearer ${seller.token}` },
+    });
+    assert.equal(confirmRes.statusCode, 200);
+
+    // Sem login -> 401
+    const anonSell = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/sell`,
+    });
+    assert.equal(anonSell.statusCode, 401);
+
+    // Comprador e terceiro -> 403
+    const buyerSell = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/sell`,
+      headers: { authorization: `Bearer ${buyer.token}` },
+    });
+    assert.equal(buyerSell.statusCode, 403);
+
+    const strangerSell = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/sell`,
+      headers: { authorization: `Bearer ${stranger.token}` },
+    });
+    assert.equal(strangerSell.statusCode, 403);
+
+    // Vendedor conclui venda -> 200 VENDIDO
+    const sellRes = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/sell`,
+      headers: { authorization: `Bearer ${seller.token}` },
+    });
+    assert.equal(sellRes.statusCode, 200);
+    assert.equal(sellRes.json().status, 'VENDIDO');
+    assert.equal(sellRes.json().listing.status, 'VENDIDO');
+    assert.ok(sellRes.json().soldAt);
+
+    // Anúncio não aparece na vitrine pública (DISPONIVEL)
+    const publicCatalog = await app.inject({
+      method: 'GET',
+      url: `/listings?cardId=${cardId}`,
+    });
+    assert.equal(publicCatalog.statusCode, 200);
+    assert.equal(publicCatalog.json().items.length, 0);
+
+    // VENDIDO é estado final: repetir /sell, tentar /cancel, nova reserva, DELETE e chat write falham com 409
+    const repeatSell = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/sell`,
+      headers: { authorization: `Bearer ${seller.token}` },
+    });
+    assert.equal(repeatSell.statusCode, 409);
+
+    const cancelAfterSold = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/cancel`,
+      headers: { authorization: `Bearer ${seller.token}` },
+    });
+    assert.equal(cancelAfterSold.statusCode, 409);
+
+    const reserveAfterSold = await app.inject({
+      method: 'POST',
+      url: '/orders',
+      headers: { authorization: `Bearer ${stranger.token}` },
+      payload: { listingId: listing.id },
+    });
+    assert.equal(reserveAfterSold.statusCode, 409);
+
+    const deleteAfterSold = await app.inject({
+      method: 'DELETE',
+      url: `/listings/${listing.id}`,
+      headers: { authorization: `Bearer ${seller.token}` },
+    });
+    assert.equal(deleteAfterSold.statusCode, 409);
+
+    const chatWriteAfterSold = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/chat/messages`,
+      headers: { authorization: `Bearer ${buyer.token}` },
+      payload: { content: 'Mensagem após conclusão' },
+    });
+    assert.equal(chatWriteAfterSold.statusCode, 409);
+  });
+
+  it('POST /orders/:id/cancel permite ao vendedor cancelar negociação aberta, devolvendo o anúncio a DISPONIVEL na loja', async () => {
+    const seller = await registerAndLogin('Lt. Surge', 'surge@pokeshop.br');
+    const buyerA = await registerAndLogin('Misty Cerulean', 'misty2@pokeshop.br');
+    const buyerB = await registerAndLogin('Brock Pewter', 'brock2@pokeshop.br');
+
+    const listing = await createListingAs(seller.token, seller.user.id);
+
+    const reserveRes = await app.inject({
+      method: 'POST',
+      url: '/orders',
+      headers: { authorization: `Bearer ${buyerA.token}` },
+      payload: { listingId: listing.id },
+    });
+    assert.equal(reserveRes.statusCode, 201);
+    const orderId = reserveRes.json().id as string;
+
+    const confirmRes = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/confirm`,
+      headers: { authorization: `Bearer ${seller.token}` },
+    });
+    assert.equal(confirmRes.statusCode, 200);
+
+    // Comprador não pode cancelar -> 403
+    const buyerCancel = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/cancel`,
+      headers: { authorization: `Bearer ${buyerA.token}` },
+    });
+    assert.equal(buyerCancel.statusCode, 403);
+
+    // Vendedor cancela -> Order CANCELADO e anúncio volta a DISPONIVEL
+    const cancelRes = await app.inject({
+      method: 'POST',
+      url: `/orders/${orderId}/cancel`,
+      headers: { authorization: `Bearer ${seller.token}` },
+    });
+    assert.equal(cancelRes.statusCode, 200);
+    assert.equal(cancelRes.json().status, 'CANCELADO');
+    assert.equal(cancelRes.json().listing.status, 'DISPONIVEL');
+    assert.ok(cancelRes.json().cancelledAt);
+
+    // Anúncio retorna à vitrine pública e outro comprador consegue reservar
+    const publicCatalog = await app.inject({
+      method: 'GET',
+      url: `/listings?cardId=${cardId}`,
+    });
+    assert.equal(publicCatalog.statusCode, 200);
+    assert.equal(publicCatalog.json().items.length, 1);
+    assert.equal(publicCatalog.json().items[0].id, listing.id);
+
+    const secondReserve = await app.inject({
+      method: 'POST',
+      url: '/orders',
+      headers: { authorization: `Bearer ${buyerB.token}` },
+      payload: { listingId: listing.id },
+    });
+    assert.equal(secondReserve.statusCode, 201);
   });
 });
