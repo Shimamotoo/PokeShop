@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] O usuário consegue criar e consultar seus posts com fotos reais.
-- [ ] Cada post permite configuração pública ou privada; visitantes conseguem ver posts públicos, mas não posts privados.
-- [ ] Posts podem incluir links apenas a anúncios internos válidos.
-- [ ] Fotos usam bucket privado e URLs pré-assinadas emitidas após verificação de visibilidade e autorização.
-- [ ] Testes pela API verificam publicação, links internos e negação de acesso a posts/mídias privadas.
+- [x] O usuário consegue criar e consultar seus posts com fotos reais.
+- [x] Cada post permite configuração pública ou privada; visitantes conseguem ver posts públicos, mas não posts privados.
+- [x] Posts podem incluir links apenas a anúncios internos válidos.
+- [x] Fotos usam bucket privado e URLs pré-assinadas emitidas após verificação de visibilidade e autorização.
+- [x] Testes pela API verificam publicação, links internos e negação de acesso a posts/mídias privadas.
