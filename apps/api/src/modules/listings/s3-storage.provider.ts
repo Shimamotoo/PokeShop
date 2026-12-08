@@ -6,6 +6,7 @@ export type PresignedUploadInput = {
   fileName: string;
   contentType: AllowedPhotoMimeType;
   fileSize: number;
+  prefix?: 'listings' | 'posts';
 };
 
 export type PresignedUploadResult = {
@@ -70,7 +71,8 @@ export function createS3StorageProvider(config: S3StorageConfig = {}): S3Storage
     async createPresignedUploadUrl(input: PresignedUploadInput): Promise<PresignedUploadResult> {
       const ext = EXTENSION_BY_MIME[input.contentType];
       const baseName = sanitizeBaseName(input.fileName);
-      const s3Key = `listings/${input.sellerId}/${randomUUID()}-${baseName}.${ext}`;
+      const prefix = input.prefix ?? 'listings';
+      const s3Key = `${prefix}/${input.sellerId}/${randomUUID()}-${baseName}.${ext}`;
       const signature = signOperation('PUT', s3Key, `${input.contentType}:${input.fileSize}`);
 
       const uploadUrl = `${endpoint}/${encodeURI(s3Key)}?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Expires=${ttlSeconds}&X-Amz-Content-Type=${encodeURIComponent(

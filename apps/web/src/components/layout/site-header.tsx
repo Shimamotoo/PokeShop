@@ -2,6 +2,8 @@
 
 import type { ReactNode } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
+import { Handshake, LayoutGrid, Users } from 'lucide-react';
 import { useAuth } from '@/features/auth/use-auth';
 import { NegotiationsNavLink } from '@/features/chat/components/negotiations-nav-link';
 import { Button, buttonVariants } from '@/components/ui/button';
@@ -14,7 +16,7 @@ export interface SiteHeaderProps {
   className?: string;
 }
 
-/** Cabeçalho global reutilizável seguindo o DESIGN.md e o layout responsivo do projeto. */
+/** Cabeçalho global reutilizável com barra de navegação estilo LinkedIn. */
 export function SiteHeader({
   centerSlot,
   rightSlot,
@@ -22,6 +24,38 @@ export function SiteHeader({
   className,
 }: SiteHeaderProps) {
   const { user, logout } = useAuth();
+  const pathname = usePathname() ?? '/';
+
+  const isCatalogActive =
+    pathname === '/' ||
+    pathname.startsWith('/catalog') ||
+    pathname.startsWith('/listings');
+  const isCommunityActive = pathname.startsWith('/posts');
+  const isNegotiationsActive = pathname.startsWith('/negociacoes');
+
+  const navItems = [
+    {
+      href: '/',
+      label: 'Catálogo',
+      icon: LayoutGrid,
+      active: isCatalogActive,
+      visible: true,
+    },
+    {
+      href: '/posts',
+      label: 'Comunidade',
+      icon: Users,
+      active: isCommunityActive,
+      visible: true,
+    },
+    {
+      href: '/negociacoes',
+      label: 'Negociações',
+      icon: Handshake,
+      active: isNegotiationsActive,
+      visible: Boolean(user),
+    },
+  ];
 
   return (
     <header
@@ -30,11 +64,11 @@ export function SiteHeader({
         className,
       )}
     >
-      <div className="mx-auto flex min-h-[72px] w-full max-w-[1320px] flex-wrap items-center gap-3 px-4 py-3 md:flex-nowrap md:gap-6 md:px-6 md:py-0">
+      <div className="mx-auto flex min-h-[68px] w-full max-w-[1320px] flex-wrap items-center gap-3 px-4 py-2 md:flex-nowrap md:gap-5 md:px-6 md:py-0">
         <Link
           href="/"
           aria-label="PokeShop, início"
-          className="inline-flex shrink-0 items-center gap-2.5 text-h4 font-extrabold tracking-tight text-ink-on-dark no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-primary rounded-md"
+          className="inline-flex shrink-0 items-center gap-2.5 rounded-md text-h4 font-extrabold tracking-tight text-ink-on-dark no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
         >
           <span
             aria-hidden="true"
@@ -46,25 +80,53 @@ export function SiteHeader({
         </Link>
 
         {centerSlot && (
-          <div className="order-3 w-full min-w-0 md:order-none md:max-w-[620px] md:flex-1">
+          <div className="order-4 w-full min-w-0 md:order-none md:max-w-[440px] md:flex-1">
             {centerSlot}
           </div>
         )}
 
-        <div className="ml-auto flex shrink-0 items-center gap-3 md:gap-4">
+        <nav
+          aria-label="Navegação principal"
+          className="order-3 flex w-full items-stretch justify-around border-t border-border-dark pt-1 md:order-none md:ml-auto md:w-auto md:justify-start md:gap-1 md:border-t-0 md:pt-0"
+        >
+          {navItems
+            .filter((item) => item.visible)
+            .map((item) => {
+              const Icon = item.icon;
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={item.active ? 'page' : undefined}
+                  className={cn(
+                    'flex min-w-[78px] flex-col items-center justify-center gap-0.5 border-b-2 px-3 py-2 text-caption font-medium no-underline transition-colors duration-150',
+                    'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-inset rounded-t-md',
+                    item.active
+                      ? 'border-accent font-semibold text-ink-on-dark'
+                      : 'border-transparent text-ink-on-dark-muted hover:text-ink-on-dark',
+                  )}
+                >
+                  <Icon className="h-[18px] w-[18px]" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+        </nav>
+
+        <div className="ml-auto flex shrink-0 items-center gap-2.5 md:ml-0 md:gap-3">
           {rightSlot ??
             (showAuthActions ? (
               user ? (
                 <>
+                  <NegotiationsNavLink />
                   <div className="inline-flex items-center gap-2 rounded-md border border-border-dark bg-surface-elevated py-1 pl-3 pr-1.5 text-body-sm">
-                    <span className="max-w-[140px] truncate font-semibold text-ink-on-dark">
+                    <span className="max-w-[120px] truncate font-semibold text-ink-on-dark">
                       {user.name}
                     </span>
                     <Button variant="outline" size="sm" onClick={logout} className="h-7 px-2.5">
                       Sair
                     </Button>
                   </div>
-                  <NegotiationsNavLink />
                 </>
               ) : (
                 <>

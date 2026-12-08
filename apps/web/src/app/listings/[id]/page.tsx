@@ -28,7 +28,6 @@ import { apiClient } from '@/lib/api-client';
 import { formatBrlFromCents, formatDatePtBr } from '@/lib/format';
 import { cn } from '@/lib/cn';
 import { useAuth } from '@/features/auth/use-auth';
-import { NegotiationsNavLink } from '@/features/chat/components/negotiations-nav-link';
 import { Badge, Button, Card, EmptyState, Input, buttonVariants } from '@/components/ui';
 import { SiteHeader } from '@/components/layout/site-header';
 import { SiteFooter } from '@/components/layout/site-footer';
@@ -268,33 +267,41 @@ export default function ListingDetailPage() {
     user && listing?.activeOrder && user.id === listing.activeOrder.buyerId,
   );
 
+  function handleGoBack() {
+    if (typeof window !== 'undefined' && window.history.length > 1) {
+      router.back();
+      return;
+    }
+    router.push('/');
+  }
+
   return (
     <div className="flex min-h-screen flex-col bg-primary text-ink-on-dark">
-      <SiteHeader
-        rightSlot={
-          <div className="flex items-center gap-3">
-            {listing ? (
-              <Link
-                href={`/catalog/${encodeURIComponent(listing.card.tcgdexId)}`}
-                className={buttonVariants({ variant: 'ghost', size: 'sm' })}
-              >
-                <ArrowLeft size={15} aria-hidden="true" />
-                <span>Voltar para {listing.card.name}</span>
-              </Link>
-            ) : (
-              <Link href="/" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-                <ArrowLeft size={15} aria-hidden="true" />
-                <span>Voltar</span>
-              </Link>
-            )}
-            <NegotiationsNavLink />
-          </div>
-        }
-      />
+      <SiteHeader />
 
       <main className="mx-auto w-full max-w-[1320px] flex-1 px-4 pb-16 md:px-6">
+        <div className="mx-auto mt-6 flex max-w-[1020px] flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={handleGoBack}
+            className={buttonVariants({ variant: 'ghost', size: 'sm', className: '-ml-3' })}
+          >
+            <ArrowLeft size={15} aria-hidden="true" />
+            <span>Voltar</span>
+          </button>
+
+          {listing && (
+            <Link
+              href={`/catalog/${encodeURIComponent(listing.card.tcgdexId)}`}
+              className="text-body-sm font-medium text-ink-on-dark-muted underline underline-offset-4 transition-colors duration-150 hover:text-accent focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent rounded-sm"
+            >
+              Ver carta no catálogo
+            </Link>
+          )}
+        </div>
+
         {listing ? (
-          <article className="mx-auto my-8 grid max-w-[1020px] items-start gap-8 md:my-12 md:grid-cols-[minmax(260px,380px)_minmax(0,1fr)] md:gap-12">
+          <article className="mx-auto mb-8 mt-6 grid max-w-[1020px] items-start gap-8 md:mb-12 md:grid-cols-[minmax(260px,380px)_minmax(0,1fr)] md:gap-12">
             <div className="mx-auto w-full max-w-[360px] md:max-w-none">
               <div className="grid place-items-center rounded-xl border border-border-dark bg-surface-recessed p-4">
                 {activePhoto ? (
