@@ -6,8 +6,8 @@
 
 **Status:** ready-for-agent
 
-- [ ] Um usuário consegue seguir e deixar de seguir outro perfil.
-- [ ] O feed apresenta posts dos perfis seguidos em ordem cronológica.
-- [ ] O feed respeita a visibilidade de perfis e posts; conteúdo não autorizado não aparece para visitantes ou seguidores sem acesso.
-- [ ] O autor consegue definir visibilidade pública ou privada para o perfil.
-- [ ] Testes HTTP verificam ordenação, seguir/deixar de seguir e autorização de leitura.
+- [x] Um usuário consegue seguir e deixar de seguir outro perfil.
+- [x] O feed apresenta posts dos perfis seguidos em ordem cronológica.
+- [x] O feed respeita a visibilidade de perfis e posts; conteúdo não autorizado não aparece para visitantes ou seguidores sem acesso.
+- [x] O autor consegue definir visibilidade pública ou privada para o perfil.
+- [x] Testes HTTP verificam ordenação, seguir/deixar de seguir e autorização de leitura.
