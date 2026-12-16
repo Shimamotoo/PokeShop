@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   Globe,
@@ -8,8 +8,7 @@ import {
   LayoutGrid,
   Lock,
   MessageSquareText,
-  UserCheck,
-  UserPlus,
+  MoreHorizontal,
   Users,
 } from 'lucide-react';
 import type {
@@ -26,9 +25,10 @@ import { cn } from '@/lib/cn';
 import { useAuth } from '@/features/auth/use-auth';
 import { SiteFooter } from '@/components/layout/site-footer';
 import { SiteHeader } from '@/components/layout/site-header';
-import { Badge, Button, Card, EmptyState, buttonVariants } from '@/components/ui';
+import { Button, Card, EmptyState, buttonVariants } from '@/components/ui';
 import { PostCard } from '@/features/social/components/post-card';
 import { PostComposer } from '@/features/social/components/post-composer';
+import { ProfileMenuDropdown } from '@/features/social/components/profile-menu-dropdown';
 import { UserAvatar } from '@/features/social/components/user-avatar';
 
 type PostsTab = 'public' | 'following' | 'mine';
@@ -40,7 +40,7 @@ const TAB_LABELS: Record<PostsTab, string> = {
 };
 
 export default function PostsPage() {
-  const { user, isAuthenticated, isLoading: isAuthLoading } = useAuth();
+  const { user, isAuthenticated, isLoading: isAuthLoading, logout } = useAuth();
   const [activeTab, setActiveTab] = useState<PostsTab>('public');
   const [posts, setPosts] = useState<PostView[]>([]);
   const [isLoadingPosts, setIsLoadingPosts] = useState(true);
@@ -48,9 +48,11 @@ export default function PostsPage() {
 
   const [myProfile, setMyProfile] = useState<CollectorProfileView | null>(null);
   const [collectors, setCollectors] = useState<CollectorProfileView[]>([]);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [isUpdatingVisibility, setIsUpdatingVisibility] = useState(false);
   const [pendingFollowId, setPendingFollowId] = useState<string | null>(null);
   const [socialNotice, setSocialNotice] = useState<string | null>(null);
+  const profileMenuRef = useRef<HTMLDivElement | null>(null);
 
   const loadPosts = useCallback(
     async (tab: PostsTab, signal?: AbortSignal) => {
@@ -133,6 +135,34 @@ export default function PostsPage() {
     loadSocialProfiles(user.id, controller.signal);
     return () => controller.abort();
   }, [user, loadSocialProfiles]);
+
+  useEffect(() => {
+    if (!isProfileMenuOpen) {
+      return;
+    }
+
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        profileMenuRef.current &&
+        !profileMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsProfileMenuOpen(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsProfileMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isProfileMenuOpen]);
 
   const followingMap = useMemo(() => {
     const map = new Map<string, boolean>();
@@ -244,13 +274,20 @@ export default function PostsPage() {
       <SiteHeader />
 
       <main className="mx-auto w-full max-w-[1080px] flex-1 px-4 py-6 md:px-6">
-        <div className="grid grid-cols-1 items-start gap-6 md:grid-cols-[30%_minmax(0,1fr)]">
-          {/* Coluna esquerda (30%) — Perfil, visibilidade, filtros e colecionadores */}
-          <aside className="flex flex-col gap-4 md:sticky md:top-[88px]">
-            <Card surface="dark" padding="none" className="overflow-hidden">
+        <div
+          className={cn(
+            user
+              ? 'grid grid-cols-1 items-start gap-6 md:grid-cols-[30%_minmax(0,1fr)]'
+              : 'mx-auto w-full max-w-[780px]',
+          )}
+        >
+          {/* Coluna esquerda (30%) — Exibida apenas para usuários autenticados */}
+          {user && (
+            <aside className="flex flex-col gap-4 md:sticky md:top-[88px]">
+            <Card surface="dark" padding="none">
               <div
                 aria-hidden="true"
-                className="h-14 border-b border-border-dark bg-surface-recessed"
+                className="h-14 rounded-t-lg border-b border-border-dark bg-surface-recessed"
               />
               <div className="px-4 pb-4">
                 <div className="-mt-7 mb-3 flex items-end justify-between">
@@ -262,24 +299,30 @@ export default function PostsPage() {
                   />
 
                   {user && myProfile && (
-                    <Badge
-                      variant={
-                        myProfile.profileVisibility === 'PRIVATE'
-                          ? 'warning'
-                          : 'neutral'
-                      }
-                    >
-                      {myProfile.profileVisibility === 'PRIVATE' ? (
-                        <Lock className="h-3 w-3" aria-hidden="true" />
-                      ) : (
-                        <Globe className="h-3 w-3" aria-hidden="true" />
+                    <div ref={profileMenuRef} className="relative">
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        aria-label="Opções do perfil"
+                        aria-haspopup="true"
+                        aria-expanded={isProfileMenuOpen}
+                        onClick={() => setIsProfileMenuOpen((open) => !open)}
+                        className="h-8 w-8 px-0 text-ink-on-dark-muted hover:text-ink-on-dark"
+                      >
+                        <MoreHorizontal className="h-4 w-4" aria-hidden="true" />
+                      </Button>
+
+                      {isProfileMenuOpen && (
+                        <ProfileMenuDropdown
+                          userId={user.id}
+                          profileVisibility={myProfile.profileVisibility}
+                          isUpdatingVisibility={isUpdatingVisibility}
+                          onVisibilityChange={handleVisibilityChange}
+                          onLogout={logout}
+                          onClose={() => setIsProfileMenuOpen(false)}
+                        />
                       )}
-                      <span>
-                        {myProfile.profileVisibility === 'PRIVATE'
-                          ? 'Perfil privado'
-                          : 'Perfil público'}
-                      </span>
-                    </Badge>
+                    </div>
                   )}
                 </div>
 
@@ -293,7 +336,7 @@ export default function PostsPage() {
                     </p>
 
                     {myProfile && (
-                      <div className="mt-3 flex flex-col gap-2 border-t border-border-dark pt-3">
+                      <div className="mt-3 border-t border-border-dark pt-3">
                         <p className="text-caption text-ink-on-dark-muted">
                           <strong className="text-ink-on-dark">
                             {myProfile.followersCount}
@@ -304,47 +347,6 @@ export default function PostsPage() {
                           </strong>{' '}
                           seguindo
                         </p>
-
-                        <div
-                          role="group"
-                          aria-label="Visibilidade do perfil"
-                          className="grid grid-cols-2 gap-1.5"
-                        >
-                          <Button
-                            variant={
-                              myProfile.profileVisibility === 'PUBLIC'
-                                ? 'secondary'
-                                : 'outline'
-                            }
-                            size="sm"
-                            disabled={isUpdatingVisibility}
-                            aria-pressed={
-                              myProfile.profileVisibility === 'PUBLIC'
-                            }
-                            onClick={() => handleVisibilityChange('PUBLIC')}
-                            className="h-8 px-2"
-                          >
-                            <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Público</span>
-                          </Button>
-                          <Button
-                            variant={
-                              myProfile.profileVisibility === 'PRIVATE'
-                                ? 'secondary'
-                                : 'outline'
-                            }
-                            size="sm"
-                            disabled={isUpdatingVisibility}
-                            aria-pressed={
-                              myProfile.profileVisibility === 'PRIVATE'
-                            }
-                            onClick={() => handleVisibilityChange('PRIVATE')}
-                            className="h-8 px-2"
-                          >
-                            <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                            <span>Privado</span>
-                          </Button>
-                        </div>
                       </div>
                     )}
                   </div>
@@ -448,68 +450,6 @@ export default function PostsPage() {
               )}
             </Card>
 
-            {isAuthenticated && collectors.length > 0 && (
-              <Card surface="dark" padding="sm" className="flex flex-col gap-2">
-                <p className="px-2 text-caption font-semibold text-ink-on-dark-subtle">
-                  Colecionadores
-                </p>
-
-                <ul className="flex flex-col gap-1.5">
-                  {collectors.slice(0, 6).map((collector) => {
-                    const isBusy = pendingFollowId === collector.id;
-                    return (
-                      <li
-                        key={collector.id}
-                        className="flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-surface-hover"
-                      >
-                        <div className="flex min-w-0 items-center gap-2">
-                          <UserAvatar
-                            name={collector.name}
-                            size="sm"
-                            tone="subtle"
-                          />
-                          <div className="min-w-0">
-                            <p className="truncate text-caption font-semibold text-ink-on-dark">
-                              {collector.name}
-                            </p>
-                            <p className="truncate text-caption text-ink-on-dark-subtle">
-                              {collector.profileVisibility === 'PRIVATE'
-                                ? 'Perfil privado'
-                                : `${collector.followersCount} seguidores`}
-                            </p>
-                          </div>
-                        </div>
-
-                        <Button
-                          variant={collector.isFollowing ? 'outline' : 'secondary'}
-                          size="sm"
-                          disabled={isBusy}
-                          aria-pressed={collector.isFollowing}
-                          onClick={() => handleToggleFollow(collector.id)}
-                          className="h-7 shrink-0 px-2"
-                        >
-                          {collector.isFollowing ? (
-                            <UserCheck
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                          ) : (
-                            <UserPlus
-                              className="h-3.5 w-3.5"
-                              aria-hidden="true"
-                            />
-                          )}
-                          <span>
-                            {collector.isFollowing ? 'Seguindo' : 'Seguir'}
-                          </span>
-                        </Button>
-                      </li>
-                    );
-                  })}
-                </ul>
-              </Card>
-            )}
-
             {socialNotice && (
               <Card
                 surface="dark"
@@ -519,7 +459,8 @@ export default function PostsPage() {
                 {socialNotice}
               </Card>
             )}
-          </aside>
+            </aside>
+          )}
 
           {/* Coluna principal (70%) — Compositor e feed cronológico */}
           <section

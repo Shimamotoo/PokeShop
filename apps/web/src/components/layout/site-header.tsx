@@ -1,12 +1,14 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { Handshake, LayoutGrid, Users } from 'lucide-react';
 import { useAuth } from '@/features/auth/use-auth';
 import { NegotiationsNavLink } from '@/features/chat/components/negotiations-nav-link';
-import { Button, buttonVariants } from '@/components/ui/button';
+import { ProfileMenuDropdown } from '@/features/social/components/profile-menu-dropdown';
+import { UserAvatar } from '@/features/social/components/user-avatar';
+import { buttonVariants } from '@/components/ui/button';
 import { cn } from '@/lib/cn';
 
 export interface SiteHeaderProps {
@@ -16,7 +18,7 @@ export interface SiteHeaderProps {
   className?: string;
 }
 
-/** Cabeçalho global reutilizável com barra de navegação estilo LinkedIn. */
+/** Cabeçalho global reutilizável com navegação centralizada no desktop e compacta no mobile. */
 export function SiteHeader({
   centerSlot,
   rightSlot,
@@ -25,6 +27,36 @@ export function SiteHeader({
 }: SiteHeaderProps) {
   const { user, logout } = useAuth();
   const pathname = usePathname() ?? '/';
+  const [isAccountMenuOpen, setIsAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!isAccountMenuOpen) {
+      return;
+    }
+
+    function handleClickOutside(event: MouseEvent) {
+      if (
+        accountMenuRef.current &&
+        !accountMenuRef.current.contains(event.target as Node)
+      ) {
+        setIsAccountMenuOpen(false);
+      }
+    }
+
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === 'Escape') {
+        setIsAccountMenuOpen(false);
+      }
+    }
+
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [isAccountMenuOpen]);
 
   const isCatalogActive =
     pathname === '/' ||
@@ -64,30 +96,34 @@ export function SiteHeader({
         className,
       )}
     >
-      <div className="mx-auto flex min-h-[68px] w-full max-w-[1320px] flex-wrap items-center gap-3 px-4 py-2 md:flex-nowrap md:gap-5 md:px-6 md:py-0">
-        <Link
-          href="/"
-          aria-label="PokeShop, início"
-          className="inline-flex shrink-0 items-center gap-2.5 rounded-md text-h4 font-extrabold tracking-tight text-ink-on-dark no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
-        >
-          <span
-            aria-hidden="true"
-            className="grid h-8 w-8 place-items-center rounded-md bg-accent text-body-sm font-extrabold text-ink-on-accent"
+      <div className="flex min-h-[68px] w-full flex-wrap items-center gap-3 px-4 py-2 md:grid md:grid-cols-[1fr_auto_1fr] md:items-center md:gap-4 md:px-6 md:py-0">
+        {/* Extrema esquerda no desktop: Logo + campo de busca (no mobile, `contents` preserva a ordem empilhada) */}
+        <div className="contents md:flex md:min-w-0 md:items-center md:gap-4">
+          <Link
+            href="/"
+            aria-label="PokeShop, início"
+            className="inline-flex shrink-0 items-center gap-2.5 rounded-md text-h4 font-extrabold tracking-tight text-ink-on-dark no-underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
           >
-            P
-          </span>
-          <span>PokeShop</span>
-        </Link>
+            <span
+              aria-hidden="true"
+              className="grid h-8 w-8 place-items-center rounded-md bg-accent text-body-sm font-extrabold text-ink-on-accent"
+            >
+              P
+            </span>
+            <span>PokeShop</span>
+          </Link>
 
-        {centerSlot && (
-          <div className="order-4 w-full min-w-0 md:order-none md:max-w-[440px] md:flex-1">
-            {centerSlot}
-          </div>
-        )}
+          {centerSlot && (
+            <div className="order-4 w-full min-w-0 md:order-none md:max-w-[360px] md:flex-1">
+              {centerSlot}
+            </div>
+          )}
+        </div>
 
+        {/* Centro no desktop: navegação principal */}
         <nav
           aria-label="Navegação principal"
-          className="order-3 flex w-full items-stretch justify-around border-t border-border-dark pt-1 md:order-none md:ml-auto md:w-auto md:justify-start md:gap-1 md:border-t-0 md:pt-0"
+          className="order-3 flex w-full items-stretch justify-around border-t border-border-dark pt-1 md:order-none md:w-auto md:justify-center md:gap-1 md:border-t-0 md:pt-0"
         >
           {navItems
             .filter((item) => item.visible)
@@ -113,19 +149,37 @@ export function SiteHeader({
             })}
         </nav>
 
-        <div className="ml-auto flex shrink-0 items-center gap-2.5 md:ml-0 md:gap-3">
+        {/* Extrema direita no desktop: sino + avatar do usuário */}
+        <div className="ml-auto flex shrink-0 items-center gap-2.5 md:ml-0 md:justify-self-end md:gap-3">
           {rightSlot ??
             (showAuthActions ? (
               user ? (
                 <>
                   <NegotiationsNavLink />
-                  <div className="inline-flex items-center gap-2 rounded-md border border-border-dark bg-surface-elevated py-1 pl-3 pr-1.5 text-body-sm">
-                    <span className="max-w-[120px] truncate font-semibold text-ink-on-dark">
-                      {user.name}
-                    </span>
-                    <Button variant="outline" size="sm" onClick={logout} className="h-7 px-2.5">
-                      Sair
-                    </Button>
+                  <div ref={accountMenuRef} className="relative">
+                    <button
+                      type="button"
+                      onClick={() => setIsAccountMenuOpen((open) => !open)}
+                      aria-label={`Conta de ${user.name}`}
+                      aria-haspopup="menu"
+                      aria-expanded={isAccountMenuOpen}
+                      className="rounded-full focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-primary"
+                    >
+                      <UserAvatar
+                        name={user.name}
+                        size="sm"
+                        tone="accent"
+                        className="h-9 w-9 text-caption"
+                      />
+                    </button>
+
+                    {isAccountMenuOpen && (
+                      <ProfileMenuDropdown
+                        userId={user.id}
+                        onLogout={logout}
+                        onClose={() => setIsAccountMenuOpen(false)}
+                      />
+                    )}
                   </div>
                 </>
               ) : (
