@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowUpRight, Globe, Lock, Tag, UserCheck, UserPlus } from 'lucide-react';
+import { ArrowUpRight, Lock, Tag, UserCheck, UserPlus } from 'lucide-react';
 import {
   ListingSaleTypeLabels,
   OrderStatusLabels,
@@ -69,14 +69,12 @@ export function PostCard({
               </Button>
             )}
 
-            <Badge variant={isPrivate ? 'warning' : 'neutral'}>
-              {isPrivate ? (
+            {isPrivate && (
+              <Badge variant="warning">
                 <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-              ) : (
-                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
-              )}
-              <span>{PostVisibilityLabels[post.visibility]}</span>
-            </Badge>
+                <span>{PostVisibilityLabels[post.visibility]}</span>
+              </Badge>
+            )}
           </div>
         </div>
 
