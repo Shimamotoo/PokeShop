@@ -62,6 +62,7 @@ export type PostMediaAccessContext = {
   postId: string;
   authorId: string;
   visibility: PostVisibility;
+  authorProfileVisibility: PostVisibility;
 };
 
 export interface PostsRepository {
@@ -72,7 +73,7 @@ export interface PostsRepository {
   findPostMediaAccessContext(s3Key: string): Promise<PostMediaAccessContext | null>;
 }
 
-const postInclude = {
+export const postInclude = {
   author: {
     select: {
       id: true,
@@ -113,7 +114,7 @@ const postInclude = {
   },
 };
 
-type RawPrismaPostRow = Omit<StoredPostRecord, 'linkedListing'> & {
+export type RawPrismaPostRow = Omit<StoredPostRecord, 'linkedListing'> & {
   linkedListing: {
     id: string;
     sellerId: string;
@@ -131,7 +132,7 @@ type RawPrismaPostRow = Omit<StoredPostRecord, 'linkedListing'> & {
   } | null;
 };
 
-function mapPrismaPost(row: RawPrismaPostRow): StoredPostRecord {
+export function mapPrismaPost(row: RawPrismaPostRow): StoredPostRecord {
   return {
     id: row.id,
     authorId: row.authorId,
@@ -192,7 +193,12 @@ export function createPrismaPostsRepository(prisma: PrismaClient): PostsReposito
       const rows = await prisma.post.findMany({
         where: {
           ...(filter.authorId ? { authorId: filter.authorId } : {}),
-          ...(filter.onlyPublic ? { visibility: 'PUBLIC' } : {}),
+          ...(filter.onlyPublic
+            ? {
+                visibility: 'PUBLIC',
+                author: { profileVisibility: 'PUBLIC' },
+              }
+            : {}),
         },
         orderBy: [{ createdAt: 'desc' }],
         include: postInclude,
@@ -252,6 +258,11 @@ export function createPrismaPostsRepository(prisma: PrismaClient): PostsReposito
               id: true,
               authorId: true,
               visibility: true,
+              author: {
+                select: {
+                  profileVisibility: true,
+                },
+              },
             },
           },
         },
@@ -266,6 +277,7 @@ export function createPrismaPostsRepository(prisma: PrismaClient): PostsReposito
         postId: postPhoto.post.id,
         authorId: postPhoto.post.authorId,
         visibility: postPhoto.post.visibility,
+        authorProfileVisibility: postPhoto.post.author.profileVisibility,
       };
     },
   };

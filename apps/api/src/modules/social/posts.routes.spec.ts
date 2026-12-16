@@ -229,7 +229,12 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
     async findMany(filter) {
       return testPosts.filter((p) => {
         if (filter.authorId && p.authorId !== filter.authorId) return false;
-        if (filter.onlyPublic && p.visibility !== 'PUBLIC') return false;
+        if (
+          filter.onlyPublic &&
+          (p.visibility !== 'PUBLIC' || p.author.profileVisibility !== 'PUBLIC')
+        ) {
+          return false;
+        }
         return true;
       });
     },
@@ -247,6 +252,7 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
             postId: post.id,
             authorId: post.authorId,
             visibility: post.visibility,
+            authorProfileVisibility: post.author.profileVisibility,
           };
         }
       }
@@ -311,6 +317,7 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
       await prisma.postLike.deleteMany();
       await prisma.postPhoto.deleteMany();
       await prisma.post.deleteMany();
+      await prisma.follow.deleteMany();
       await prisma.listingPhoto.deleteMany();
       await prisma.proposal.deleteMany();
       await prisma.order.deleteMany();

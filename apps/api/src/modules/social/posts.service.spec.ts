@@ -104,6 +104,47 @@ describe('Serviço de posts sociais (regras puras e validações)', () => {
           error instanceof PostError && error.statusCode === 403
       );
     });
+
+    it('nega leitura de post PUBLIC quando o perfil do autor é PRIVATE (exceto para o próprio autor)', () => {
+      assert.doesNotThrow(() =>
+        assertCanAccessPost(
+          {
+            authorId,
+            visibility: 'PUBLIC',
+            authorProfileVisibility: 'PRIVATE',
+          },
+          authorId
+        )
+      );
+
+      assert.throws(
+        () =>
+          assertCanAccessPost(
+            {
+              authorId,
+              visibility: 'PUBLIC',
+              authorProfileVisibility: 'PRIVATE',
+            },
+            null
+          ),
+        (error: unknown) =>
+          error instanceof PostError && error.statusCode === 403
+      );
+
+      assert.throws(
+        () =>
+          assertCanAccessPost(
+            {
+              authorId,
+              visibility: 'PUBLIC',
+              authorProfileVisibility: 'PRIVATE',
+            },
+            otherUserId
+          ),
+        (error: unknown) =>
+          error instanceof PostError && error.statusCode === 403
+      );
+    });
   });
 
   describe('publishPost (validação de fotos e anti-IDOR)', () => {

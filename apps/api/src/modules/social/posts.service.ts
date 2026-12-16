@@ -121,16 +121,26 @@ export function validateAndExtractPostLinks(
 }
 
 export function assertCanAccessPost(
-  post: { authorId: string; visibility: PostVisibility },
+  post: {
+    authorId: string;
+    visibility: PostVisibility;
+    authorProfileVisibility?: PostVisibility;
+  },
   requesterUserId: string | null
 ): void {
-  if (post.visibility === "PUBLIC") {
-    return
-  }
-  if (requesterUserId === null || requesterUserId !== post.authorId) {
-    throw new PostError('Você não tem permissão para acessar este conteúdo privado.', 403)
+  if (requesterUserId !== null && requesterUserId === post.authorId) {
+    return;
   }
 
+  const authorVisibility = post.authorProfileVisibility ?? 'PUBLIC';
+  if (post.visibility === 'PUBLIC' && authorVisibility === 'PUBLIC') {
+    return;
+  }
+
+  throw new PostError(
+    'Você não tem permissão para acessar este conteúdo privado.',
+    403
+  );
 }
 
 export async function requestPostPhotoUploadPresign(
@@ -292,7 +302,11 @@ export async function listPosts(
 
   const visibleRecords = isOwnQuery
     ? records
-    : records.filter((record) => record.visibility === 'PUBLIC');
+    : records.filter(
+        (record) =>
+          record.visibility === 'PUBLIC' &&
+          record.author.profileVisibility === 'PUBLIC'
+      );
 
   return Promise.all(
     visibleRecords.map((record) => toPostView(record, s3Storage))
@@ -311,7 +325,11 @@ export async function getPostDetails(
   }
 
   assertCanAccessPost(
-    { authorId: post.authorId, visibility: post.visibility },
+    {
+      authorId: post.authorId,
+      visibility: post.visibility,
+      authorProfileVisibility: post.author.profileVisibility,
+    },
     requesterUserId
   );
 
@@ -329,9 +347,13 @@ export async function authorizeAndSignPostMediaRead(
     throw new PostError('Mídia não encontrada.', 404);
   }
 
-  // Policy Gate (ADR-003): valida visibilidade e autoria antes de assinar a Presigned GET URL
+  // Policy Gate (ADR-003): valida visibilidade combinada (perfil + post) e autoria antes de assinar a Presigned GET URL
   assertCanAccessPost(
-    { authorId: context.authorId, visibility: context.visibility },
+    {
+      authorId: context.authorId,
+      visibility: context.visibility,
+      authorProfileVisibility: context.authorProfileVisibility,
+    },
     requesterUserId
   );
 

@@ -24,6 +24,7 @@ import {
 } from './modules/proposals/proposals.routes.js';
 import { chatRoutes, type ChatRoutesOptions } from './modules/chat/chat.routes.js';
 import { postsRoutes, type PostsRoutesOptions } from './modules/social/posts.routes.js';
+import { socialRoutes, type SocialRoutesOptions } from './modules/social/social.routes.js';
 
 export type BuildAppOptions = {
   auth?: AuthRoutesOptions;
@@ -32,6 +33,7 @@ export type BuildAppOptions = {
   proposals?: ProposalsRoutesOptions;
   chat?: ChatRoutesOptions;
   posts?: PostsRoutesOptions;
+  social?: SocialRoutesOptions;
   logger?: boolean;
 };
 
@@ -59,6 +61,7 @@ export function buildApp(options: BuildAppOptions = {}) {
   app.register(proposalsRoutes, options.proposals ?? {});
   app.register(chatRoutes, options.chat ?? {});
   app.register(postsRoutes, options.posts ?? {});
+  app.register(socialRoutes, options.social ?? {});
 
   return app;
 }
