@@ -90,6 +90,8 @@ model User {
   collections       Collection[]
   reportsSubmitted  Report[]     @relation("ReporterUser")
   notifications     Notification[]
+  following         Follow[]     @relation("UserFollowing")
+  followers         Follow[]     @relation("UserFollowers")
 }
 
 model Card {
@@ -216,6 +218,23 @@ model Post {
   photos          PostPhoto[]
   likes           PostLike[]
   comments        PostComment[]
+
+  @@index([authorId, createdAt])
+  @@index([createdAt])
+}
+
+model Follow {
+  id          String   @id @default(uuid())
+  followerId  String
+  followingId String
+  createdAt   DateTime @default(now())
+
+  follower    User     @relation("UserFollowing", fields: [followerId], references: [id], onDelete: Cascade)
+  following   User     @relation("UserFollowers", fields: [followingId], references: [id], onDelete: Cascade)
+
+  @@unique([followerId, followingId])
+  @@index([followerId])
+  @@index([followingId])
 }
 
 model PostPhoto {

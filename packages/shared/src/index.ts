@@ -8,3 +8,4 @@ export * from './schemas/order.schema.js';
 export * from './schemas/proposal.schema.js';
 export * from './schemas/chat.schema.js';
 export * from './schemas/post.schema.js';
+export * from './schemas/social.schema.js';

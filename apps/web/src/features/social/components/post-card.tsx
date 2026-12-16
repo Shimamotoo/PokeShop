@@ -1,24 +1,34 @@
 'use client';
 
 import Link from 'next/link';
-import { ArrowUpRight, Globe, Lock, Tag } from 'lucide-react';
+import { ArrowUpRight, Globe, Lock, Tag, UserCheck, UserPlus } from 'lucide-react';
 import {
   ListingSaleTypeLabels,
   OrderStatusLabels,
   PostVisibilityLabels,
   type PostView,
 } from '@pokeshop/shared';
-import { Badge, Card } from '@/components/ui';
+import { Badge, Button, Card } from '@/components/ui';
 import { cn } from '@/lib/cn';
 import { formatBrlFromCents, formatDatePtBr } from '@/lib/format';
 import { UserAvatar } from './user-avatar';
 
 export interface PostCardProps {
   post: PostView;
+  canFollow?: boolean;
+  isFollowing?: boolean;
+  isTogglingFollow?: boolean;
+  onToggleFollow?: (authorId: string) => void;
 }
 
 /** Exibe um post da comunidade no estilo feed com avatar, visibilidade, fotos e anúncio interno. */
-export function PostCard({ post }: PostCardProps) {
+export function PostCard({
+  post,
+  canFollow = false,
+  isFollowing = false,
+  isTogglingFollow = false,
+  onToggleFollow,
+}: PostCardProps) {
   const isPrivate = post.visibility === 'PRIVATE';
 
   return (
@@ -40,14 +50,34 @@ export function PostCard({ post }: PostCardProps) {
             </div>
           </div>
 
-          <Badge variant={isPrivate ? 'warning' : 'neutral'}>
-            {isPrivate ? (
-              <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-            ) : (
-              <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+          <div className="flex shrink-0 items-center gap-2">
+            {canFollow && onToggleFollow && (
+              <Button
+                variant={isFollowing ? 'outline' : 'secondary'}
+                size="sm"
+                disabled={isTogglingFollow}
+                aria-pressed={isFollowing}
+                onClick={() => onToggleFollow(post.authorId)}
+                className="h-7 px-2.5"
+              >
+                {isFollowing ? (
+                  <UserCheck className="h-3.5 w-3.5" aria-hidden="true" />
+                ) : (
+                  <UserPlus className="h-3.5 w-3.5" aria-hidden="true" />
+                )}
+                <span>{isFollowing ? 'Seguindo' : 'Seguir'}</span>
+              </Button>
             )}
-            <span>{PostVisibilityLabels[post.visibility]}</span>
-          </Badge>
+
+            <Badge variant={isPrivate ? 'warning' : 'neutral'}>
+              {isPrivate ? (
+                <Lock className="h-3.5 w-3.5" aria-hidden="true" />
+              ) : (
+                <Globe className="h-3.5 w-3.5" aria-hidden="true" />
+              )}
+              <span>{PostVisibilityLabels[post.visibility]}</span>
+            </Badge>
+          </div>
         </div>
 
         <p className="whitespace-pre-wrap break-words text-body leading-relaxed text-ink-on-dark">
