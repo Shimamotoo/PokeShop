@@ -1,9 +1,13 @@
 import type { FastifyRequest } from 'fastify';
 import type { FastifyPluginAsyncZod } from 'fastify-type-provider-zod';
 import {
+  createPostCommentSchema,
   createPostSchema,
+  listPostCommentsResponseSchema,
   listPostsQuerySchema,
   listPostsResponseSchema,
+  postCommentResponseSchema,
+  postLikeResponseSchema,
   postResponseSchema,
   presignDownloadResponseSchema,
   presignUploadRequestSchema,
@@ -21,11 +25,15 @@ import {
 } from './posts.repository.js';
 import {
   authorizeAndSignPostMediaRead,
+  createPostComment,
   getPostDetails,
+  likePost,
+  listPostComments,
   listPosts,
   PostError,
   publishPost,
   requestPostPhotoUploadPresign,
+  unlikePost,
 } from './posts.service.js';
 
 export type PostsRoutesOptions = {
@@ -224,6 +232,147 @@ export const postsRoutes: FastifyPluginAsyncZod<PostsRoutesOptions> = async (
         if (
           error instanceof PostError &&
           (error.statusCode === 403 || error.statusCode === 404)
+        ) {
+          return reply.code(error.statusCode).send({ message: error.message });
+        }
+        throw error;
+      }
+    }
+  );
+
+  fastify.post(
+    '/posts/:id/likes',
+    {
+      preHandler: [fastify.authenticate],
+      schema: {
+        params: z.object({ id: z.string().uuid('ID do post inválido.') }),
+        response: {
+          200: postLikeResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const result = await likePost(
+          request.params.id,
+          request.user.sub,
+          repository
+        );
+        return reply.code(200).send(result);
+      } catch (error) {
+        if (
+          error instanceof PostError &&
+          (error.statusCode === 403 || error.statusCode === 404)
+        ) {
+          return reply.code(error.statusCode).send({ message: error.message });
+        }
+        throw error;
+      }
+    }
+  );
+
+  fastify.delete(
+    '/posts/:id/likes',
+    {
+      preHandler: [fastify.authenticate],
+      schema: {
+        params: z.object({ id: z.string().uuid('ID do post inválido.') }),
+        response: {
+          200: postLikeResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const result = await unlikePost(
+          request.params.id,
+          request.user.sub,
+          repository
+        );
+        return reply.code(200).send(result);
+      } catch (error) {
+        if (
+          error instanceof PostError &&
+          (error.statusCode === 403 || error.statusCode === 404)
+        ) {
+          return reply.code(error.statusCode).send({ message: error.message });
+        }
+        throw error;
+      }
+    }
+  );
+
+  fastify.get(
+    '/posts/:id/comments',
+    {
+      schema: {
+        params: z.object({ id: z.string().uuid('ID do post inválido.') }),
+        response: {
+          200: listPostCommentsResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      const requesterUserId = await resolveOptionalUserId(request);
+
+      try {
+        const items = await listPostComments(
+          request.params.id,
+          requesterUserId,
+          repository
+        );
+        return reply.code(200).send({ items });
+      } catch (error) {
+        if (
+          error instanceof PostError &&
+          (error.statusCode === 403 || error.statusCode === 404)
+        ) {
+          return reply.code(error.statusCode).send({ message: error.message });
+        }
+        throw error;
+      }
+    }
+  );
+
+  fastify.post(
+    '/posts/:id/comments',
+    {
+      preHandler: [fastify.authenticate],
+      schema: {
+        params: z.object({ id: z.string().uuid('ID do post inválido.') }),
+        body: createPostCommentSchema,
+        response: {
+          201: postCommentResponseSchema,
+          400: errorResponseSchema,
+          401: errorResponseSchema,
+          403: errorResponseSchema,
+          404: errorResponseSchema,
+        },
+      },
+    },
+    async (request, reply) => {
+      try {
+        const created = await createPostComment(
+          request.params.id,
+          request.user.sub,
+          request.body,
+          repository
+        );
+        return reply.code(201).send(created);
+      } catch (error) {
+        if (
+          error instanceof PostError &&
+          (error.statusCode === 400 ||
+            error.statusCode === 403 ||
+            error.statusCode === 404)
         ) {
           return reply.code(error.statusCode).send({ message: error.message });
         }

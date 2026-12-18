@@ -63,6 +63,9 @@ function createStubSocialRepository(
     async findFeedCandidatePosts() {
       return [];
     },
+    async findLikedPostIds() {
+      return [];
+    },
   };
 }
 
@@ -88,6 +91,8 @@ function makePost(params: {
     },
     photos: [],
     linkedListing: null,
+    likesCount: 0,
+    commentsCount: 0,
   };
 }
 

@@ -542,6 +542,7 @@ export default function PostsPage() {
                   <PostCard
                     key={post.id}
                     post={post}
+                    isAuthenticated={isAuthenticated}
                     canFollow={Boolean(user && user.id !== post.authorId)}
                     isFollowing={followingMap.get(post.authorId) ?? false}
                     isTogglingFollow={pendingFollowId === post.authorId}

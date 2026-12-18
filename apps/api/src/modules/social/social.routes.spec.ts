@@ -126,6 +126,8 @@ describe('Rotas HTTP de rede social e feed (/profiles e /feed)', () => {
           orderIndex: index,
         })),
         linkedListing: null,
+        likesCount: 0,
+        commentsCount: 0,
       };
       testPosts.unshift(record);
       return record;
@@ -186,6 +188,33 @@ describe('Rotas HTTP de rede social e feed (/profiles e /feed)', () => {
         }
       }
       return null;
+    },
+    async likePost() {},
+    async unlikePost() {},
+    async countLikes() {
+      return 0;
+    },
+    async findLikedPostIds() {
+      return [];
+    },
+    async createComment(data) {
+      const author = testUsers.find((u) => u.id === data.authorId);
+      const now = new Date();
+      return {
+        id: randomUUID(),
+        postId: data.postId,
+        authorId: data.authorId,
+        content: data.content,
+        createdAt: now,
+        updatedAt: now,
+        author: {
+          id: data.authorId,
+          name: author?.name ?? 'Colecionador',
+        },
+      };
+    },
+    async findCommentsByPostId() {
+      return [];
     },
   };
 
@@ -262,6 +291,9 @@ describe('Rotas HTTP de rede social e feed (/profiles e /feed)', () => {
             },
           };
         });
+    },
+    async findLikedPostIds() {
+      return [];
     },
   };
 

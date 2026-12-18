@@ -29,6 +29,7 @@ export interface SocialRepository {
   deleteFollow(followerId: string, followingId: string): Promise<void>;
   countFollowers(userId: string): Promise<number>;
   findFeedCandidatePosts(authorIds: string[]): Promise<StoredPostRecord[]>;
+  findLikedPostIds(userId: string, postIds: string[]): Promise<string[]>;
 }
 
 const profileSelect = {
@@ -178,6 +179,22 @@ export function createPrismaSocialRepository(
       })) as unknown as RawPrismaPostRow[];
 
       return rows.map(mapPrismaPost);
+    },
+
+    async findLikedPostIds(userId: string, postIds: string[]): Promise<string[]> {
+      if (postIds.length === 0) {
+        return [];
+      }
+
+      const rows = await prisma.postLike.findMany({
+        where: {
+          userId,
+          postId: { in: postIds },
+        },
+        select: { postId: true },
+      });
+
+      return rows.map((row) => row.postId);
     },
   };
 }
