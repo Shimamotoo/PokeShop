@@ -1,6 +1,16 @@
 const API_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3334';
 export const AUTH_TOKEN_STORAGE_KEY = 'pokeshop.auth.token';
 
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    public readonly status: number
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 export async function apiClient<T>(
   endpoint: string,
   init?: RequestInit
@@ -24,7 +34,10 @@ export async function apiClient<T>(
 
   if (!res.ok) {
     const errorData = await res.json().catch(() => ({}));
-    throw new Error(errorData.message || `Request failed with status ${res.status}`);
+    throw new ApiError(
+      errorData.message || `Request failed with status ${res.status}`,
+      res.status
+    );
   }
 
   return res.json() as Promise<T>;

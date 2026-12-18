@@ -167,7 +167,19 @@ export async function getFollowingFeed(
     new Set(followedIds)
   );
 
+  const likedPostIds =
+    orderedAuthorizedPosts.length > 0
+      ? new Set(
+          await repository.findLikedPostIds(
+            requesterUserId,
+            orderedAuthorizedPosts.map((post) => post.id)
+          )
+        )
+      : new Set<string>();
+
   return Promise.all(
-    orderedAuthorizedPosts.map((post) => toPostView(post, s3Storage))
+    orderedAuthorizedPosts.map((post) =>
+      toPostView(post, s3Storage, likedPostIds.has(post.id))
+    )
   );
 }

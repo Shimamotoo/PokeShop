@@ -31,6 +31,19 @@ export type StoredPostLinkedListing = {
   };
 };
 
+export type StoredPostComment = {
+  id: string;
+  postId: string;
+  authorId: string;
+  content: string;
+  createdAt: Date;
+  updatedAt: Date;
+  author: {
+    id: string;
+    name: string;
+  };
+};
+
 export type StoredPostRecord = {
   id: string;
   authorId: string;
@@ -42,6 +55,8 @@ export type StoredPostRecord = {
   author: StoredPostAuthor;
   photos: StoredPostPhoto[];
   linkedListing: StoredPostLinkedListing | null;
+  likesCount: number;
+  commentsCount: number;
 };
 
 export type CreatePostRecordInput = {
@@ -71,6 +86,16 @@ export interface PostsRepository {
   findMany(filter: FindPostsFilter): Promise<StoredPostRecord[]>;
   findListingById(listingId: string): Promise<StoredPostLinkedListing | null>;
   findPostMediaAccessContext(s3Key: string): Promise<PostMediaAccessContext | null>;
+  likePost(postId: string, userId: string): Promise<void>;
+  unlikePost(postId: string, userId: string): Promise<void>;
+  countLikes(postId: string): Promise<number>;
+  findLikedPostIds(userId: string, postIds: string[]): Promise<string[]>;
+  createComment(data: {
+    postId: string;
+    authorId: string;
+    content: string;
+  }): Promise<StoredPostComment>;
+  findCommentsByPostId(postId: string): Promise<StoredPostComment[]>;
 }
 
 export const postInclude = {
@@ -112,9 +137,18 @@ export const postInclude = {
       },
     },
   },
+  _count: {
+    select: {
+      likes: true,
+      comments: true,
+    },
+  },
 };
 
-export type RawPrismaPostRow = Omit<StoredPostRecord, 'linkedListing'> & {
+export type RawPrismaPostRow = Omit<
+  StoredPostRecord,
+  'linkedListing' | 'likesCount' | 'commentsCount'
+> & {
   linkedListing: {
     id: string;
     sellerId: string;
@@ -130,6 +164,10 @@ export type RawPrismaPostRow = Omit<StoredPostRecord, 'linkedListing'> & {
       setName: string;
     };
   } | null;
+  _count: {
+    likes: number;
+    comments: number;
+  };
 };
 
 export function mapPrismaPost(row: RawPrismaPostRow): StoredPostRecord {
@@ -155,6 +193,8 @@ export function mapPrismaPost(row: RawPrismaPostRow): StoredPostRecord {
           card: row.linkedListing.card,
         }
       : null,
+    likesCount: row._count.likes,
+    commentsCount: row._count.comments,
   };
 }
 
@@ -279,6 +319,86 @@ export function createPrismaPostsRepository(prisma: PrismaClient): PostsReposito
         visibility: postPhoto.post.visibility,
         authorProfileVisibility: postPhoto.post.author.profileVisibility,
       };
+    },
+
+    async likePost(postId: string, userId: string): Promise<void> {
+      await prisma.postLike.upsert({
+        where: {
+          postId_userId: {
+            postId,
+            userId,
+          },
+        },
+        create: {
+          postId,
+          userId,
+        },
+        update: {},
+      });
+    },
+
+    async unlikePost(postId: string, userId: string): Promise<void> {
+      await prisma.postLike.deleteMany({
+        where: {
+          postId,
+          userId,
+        },
+      });
+    },
+
+    async countLikes(postId: string): Promise<number> {
+      return prisma.postLike.count({
+        where: { postId },
+      });
+    },
+
+    async findLikedPostIds(userId: string, postIds: string[]): Promise<string[]> {
+      if (postIds.length === 0) {
+        return [];
+      }
+
+      const rows = await prisma.postLike.findMany({
+        where: {
+          userId,
+          postId: { in: postIds },
+        },
+        select: { postId: true },
+      });
+
+      return rows.map((row) => row.postId);
+    },
+
+    async createComment(data: {
+      postId: string;
+      authorId: string;
+      content: string;
+    }): Promise<StoredPostComment> {
+      return prisma.postComment.create({
+        data,
+        include: {
+          author: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      });
+    },
+
+    async findCommentsByPostId(postId: string): Promise<StoredPostComment[]> {
+      return prisma.postComment.findMany({
+        where: { postId },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+        include: {
+          author: {
+            select: {
+              id: true,
+              name: true,
+            },
+          },
+        },
+      });
     },
   };
 }

@@ -14,12 +14,18 @@ import type {
   StoredListingRecord,
 } from '../listings/listings.repository.js';
 import type { S3StorageProvider } from '../listings/s3-storage.provider.js';
+import type { ProfileVisibility } from '@pokeshop/shared';
 import type {
   PostMediaAccessContext,
   PostsRepository,
+  StoredPostComment,
   StoredPostLinkedListing,
   StoredPostRecord,
 } from './posts.repository.js';
+import type {
+  SocialRepository,
+  StoredCollectorProfile,
+} from './social.repository.js';
 
 const TEST_DATABASE_URL =
   process.env.TEST_DATABASE_URL ??
@@ -40,11 +46,19 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
   let cardId: string;
   let usePostgresTestDb = false;
 
-  const testUsers: StoredUserRecord[] = [];
+  type InMemoryUser = StoredUserRecord & {
+    profileVisibility: ProfileVisibility;
+  };
+
+  const testUsers: InMemoryUser[] = [];
   const testCards: StoredCardSummary[] = [];
   const testListings: StoredListingRecord[] = [];
   const testPosts: StoredPostRecord[] = [];
+  const testLikes = new Set<string>();
+  const testComments: StoredPostComment[] = [];
   const testMediaContexts: Record<string, MediaAccessContext> = {};
+
+  const likeKey = (postId: string, userId: string) => `${postId}::${userId}`;
 
   const fakeS3Storage: S3StorageProvider = {
     async createPresignedUploadUrl(input) {
@@ -78,7 +92,7 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
       return testUsers.find((u) => u.googleId === googleId) ?? null;
     },
     async create(data: CreateUserRecordInput) {
-      const created: StoredUserRecord = {
+      const created: InMemoryUser = {
         id: randomUUID(),
         name: data.name,
         email: data.email,
@@ -88,6 +102,7 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
         googleId: data.googleId ?? null,
         role: 'USER',
         isBanned: false,
+        profileVisibility: 'PUBLIC',
       };
       testUsers.push(created);
       return created;
@@ -188,6 +203,25 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
     };
   }
 
+  function enrichPostRecord(post: StoredPostRecord): StoredPostRecord {
+    const author = testUsers.find((u) => u.id === post.authorId);
+    const likesCount = Array.from(testLikes).filter((entry) =>
+      entry.startsWith(`${post.id}::`)
+    ).length;
+    const commentsCount = testComments.filter((c) => c.postId === post.id).length;
+
+    return {
+      ...post,
+      author: {
+        ...post.author,
+        profileVisibility:
+          author?.profileVisibility ?? post.author.profileVisibility,
+      },
+      likesCount,
+      commentsCount,
+    };
+  }
+
   const fallbackPostsRepo: PostsRepository = {
     async create(data) {
       const author = testUsers.find((u) => u.id === data.authorId);
@@ -209,7 +243,7 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
         author: {
           id: author.id,
           name: author.name,
-          profileVisibility: 'PUBLIC',
+          profileVisibility: author.profileVisibility,
         },
         photos: data.photoKeys.map((s3Key, index) => ({
           id: randomUUID(),
@@ -219,24 +253,29 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
         linkedListing: linkedListingRow
           ? toLinkedListingSummary(linkedListingRow)
           : null,
+        likesCount: 0,
+        commentsCount: 0,
       };
       testPosts.unshift(record);
       return record;
     },
     async findById(postId) {
-      return testPosts.find((p) => p.id === postId) ?? null;
+      const found = testPosts.find((p) => p.id === postId);
+      return found ? enrichPostRecord(found) : null;
     },
     async findMany(filter) {
-      return testPosts.filter((p) => {
-        if (filter.authorId && p.authorId !== filter.authorId) return false;
-        if (
-          filter.onlyPublic &&
-          (p.visibility !== 'PUBLIC' || p.author.profileVisibility !== 'PUBLIC')
-        ) {
-          return false;
-        }
-        return true;
-      });
+      return testPosts
+        .map(enrichPostRecord)
+        .filter((p) => {
+          if (filter.authorId && p.authorId !== filter.authorId) return false;
+          if (
+            filter.onlyPublic &&
+            (p.visibility !== 'PUBLIC' || p.author.profileVisibility !== 'PUBLIC')
+          ) {
+            return false;
+          }
+          return true;
+        });
     },
     async findListingById(listingId) {
       const listing = testListings.find((l) => l.id === listingId);
@@ -247,16 +286,108 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
     ): Promise<PostMediaAccessContext | null> {
       for (const post of testPosts) {
         if (post.photos.some((photo) => photo.s3Key === s3Key)) {
+          const author = testUsers.find((u) => u.id === post.authorId);
           return {
             s3Key,
             postId: post.id,
             authorId: post.authorId,
             visibility: post.visibility,
-            authorProfileVisibility: post.author.profileVisibility,
+            authorProfileVisibility:
+              author?.profileVisibility ?? post.author.profileVisibility,
           };
         }
       }
       return null;
+    },
+    async likePost(postId, userId) {
+      testLikes.add(likeKey(postId, userId));
+    },
+    async unlikePost(postId, userId) {
+      testLikes.delete(likeKey(postId, userId));
+    },
+    async countLikes(postId) {
+      return Array.from(testLikes).filter((entry) =>
+        entry.startsWith(`${postId}::`)
+      ).length;
+    },
+    async findLikedPostIds(userId, postIds) {
+      const requested = new Set(postIds);
+      const liked: string[] = [];
+      for (const entry of testLikes) {
+        const [postId, likerId] = entry.split('::');
+        if (likerId === userId && requested.has(postId)) {
+          liked.push(postId);
+        }
+      }
+      return liked;
+    },
+    async createComment(data) {
+      const author = testUsers.find((u) => u.id === data.authorId);
+      if (!author) throw new Error('Comment author not found');
+      const now = new Date();
+      const created: StoredPostComment = {
+        id: randomUUID(),
+        postId: data.postId,
+        authorId: data.authorId,
+        content: data.content,
+        createdAt: now,
+        updatedAt: now,
+        author: {
+          id: author.id,
+          name: author.name,
+        },
+      };
+      testComments.push(created);
+      return created;
+    },
+    async findCommentsByPostId(postId) {
+      return testComments
+        .filter((c) => c.postId === postId)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    },
+  };
+
+  function toCollectorProfile(user: InMemoryUser): StoredCollectorProfile {
+    return {
+      id: user.id,
+      name: user.name,
+      profileVisibility: user.profileVisibility,
+      isBanned: user.isBanned,
+      followersCount: 0,
+      followingCount: 0,
+    };
+  }
+
+  const fallbackSocialRepo: SocialRepository = {
+    async findProfileById(userId) {
+      const user = testUsers.find((u) => u.id === userId);
+      return user ? toCollectorProfile(user) : null;
+    },
+    async listActiveProfiles() {
+      return testUsers.filter((u) => !u.isBanned).map(toCollectorProfile);
+    },
+    async updateProfileVisibility(userId, visibility) {
+      const user = testUsers.find((u) => u.id === userId);
+      if (!user) return null;
+      user.profileVisibility = visibility;
+      return toCollectorProfile(user);
+    },
+    async isFollowing() {
+      return false;
+    },
+    async findFollowingIds() {
+      return [];
+    },
+    async createFollow() {},
+    async deleteFollow() {},
+    async countFollowers() {
+      return 0;
+    },
+    async findFeedCandidatePosts() {
+      return [];
+    },
+    async findLikedPostIds() {
+      return [];
     },
   };
 
@@ -297,6 +428,10 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
             },
             posts: {
               postsRepository: fallbackPostsRepo,
+              s3Storage: fakeS3Storage,
+            },
+            social: {
+              socialRepository: fallbackSocialRepo,
               s3Storage: fakeS3Storage,
             },
           }),
@@ -344,6 +479,8 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
       testCards.length = 0;
       testListings.length = 0;
       testPosts.length = 0;
+      testLikes.clear();
+      testComments.length = 0;
       for (const key of Object.keys(testMediaContexts)) {
         delete testMediaContexts[key];
       }
@@ -689,5 +826,241 @@ describe('Rotas HTTP de posts sociais (/posts)', () => {
     });
     assert.equal(authorMedia.statusCode, 200);
     assert.ok(signedDownloads.includes(privateKey));
+  });
+
+  it('Curtidas em posts (POST/DELETE /posts/:id/likes): exige auth, respeita visibilidade e reflete em GET /posts/:id', async () => {
+    const author = await registerAndLogin('Erika Celadon', 'erika@pokeshop.br');
+    const other = await registerAndLogin('Koga Fuchsia', 'koga@pokeshop.br');
+
+    const publicRes = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      headers: { authorization: `Bearer ${author.token}` },
+      payload: {
+        content: 'Post público de coleção de plantas',
+        visibility: 'PUBLIC',
+        photoKeys: [],
+      },
+    });
+    assert.equal(publicRes.statusCode, 201);
+    const publicPost = publicRes.json();
+
+    const privateRes = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      headers: { authorization: `Bearer ${author.token}` },
+      payload: {
+        content: 'Post privado de anotações',
+        visibility: 'PRIVATE',
+        photoKeys: [],
+      },
+    });
+    assert.equal(privateRes.statusCode, 201);
+    const privatePost = privateRes.json();
+
+    // Visitante sem login -> 401
+    const unauthLike = await app.inject({
+      method: 'POST',
+      url: `/posts/${publicPost.id}/likes`,
+    });
+    assert.equal(unauthLike.statusCode, 401);
+
+    // Terceiro curte post público (e repetição é idempotente)
+    const likeRes = await app.inject({
+      method: 'POST',
+      url: `/posts/${publicPost.id}/likes`,
+      headers: { authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(likeRes.statusCode, 200);
+    assert.deepEqual(likeRes.json(), {
+      postId: publicPost.id,
+      likedByMe: true,
+      likesCount: 1,
+    });
+
+    const repeatLikeRes = await app.inject({
+      method: 'POST',
+      url: `/posts/${publicPost.id}/likes`,
+      headers: { authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(repeatLikeRes.statusCode, 200);
+    assert.equal(repeatLikeRes.json().likesCount, 1);
+
+    // GET /posts/:id reflete contagem para visitante e likedByMe para quem curtiu
+    const anonDetail = await app.inject({
+      method: 'GET',
+      url: `/posts/${publicPost.id}`,
+    });
+    assert.equal(anonDetail.statusCode, 200);
+    assert.equal(anonDetail.json().likesCount, 1);
+    assert.equal(anonDetail.json().likedByMe, false);
+
+    const otherDetail = await app.inject({
+      method: 'GET',
+      url: `/posts/${publicPost.id}`,
+      headers: { authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(otherDetail.statusCode, 200);
+    assert.equal(otherDetail.json().likesCount, 1);
+    assert.equal(otherDetail.json().likedByMe, true);
+
+    // Remover curtida
+    const unlikeRes = await app.inject({
+      method: 'DELETE',
+      url: `/posts/${publicPost.id}/likes`,
+      headers: { authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(unlikeRes.statusCode, 200);
+    assert.deepEqual(unlikeRes.json(), {
+      postId: publicPost.id,
+      likedByMe: false,
+      likesCount: 0,
+    });
+
+    // Terceiro não pode curtir nem descurtir post PRIVATE -> 403
+    const forbiddenLike = await app.inject({
+      method: 'POST',
+      url: `/posts/${privatePost.id}/likes`,
+      headers: { authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(forbiddenLike.statusCode, 403);
+
+    const forbiddenUnlike = await app.inject({
+      method: 'DELETE',
+      url: `/posts/${privatePost.id}/likes`,
+      headers: { authorization: `Bearer ${other.token}` },
+    });
+    assert.equal(forbiddenUnlike.statusCode, 403);
+
+    // Autor pode curtir o próprio post PRIVATE
+    const authorLikePrivate = await app.inject({
+      method: 'POST',
+      url: `/posts/${privatePost.id}/likes`,
+      headers: { authorization: `Bearer ${author.token}` },
+    });
+    assert.equal(authorLikePrivate.statusCode, 200);
+    assert.equal(authorLikePrivate.json().likesCount, 1);
+  });
+
+  it('Comentários e links compartilhados: leitura pública sem login e proteção em posts/perfis privados', async () => {
+    const author = await registerAndLogin('Blaine Cinnabar', 'blaine@pokeshop.br');
+    const reader = await registerAndLogin('Lt Surge', 'surge@pokeshop.br');
+
+    const publicRes = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      headers: { authorization: `Bearer ${author.token}` },
+      payload: {
+        content: 'Post público para comentários',
+        visibility: 'PUBLIC',
+        photoKeys: [],
+      },
+    });
+    assert.equal(publicRes.statusCode, 201);
+    const publicPost = publicRes.json();
+
+    const privateRes = await app.inject({
+      method: 'POST',
+      url: '/posts',
+      headers: { authorization: `Bearer ${author.token}` },
+      payload: {
+        content: 'Post privado protegido',
+        visibility: 'PRIVATE',
+        photoKeys: [],
+      },
+    });
+    assert.equal(privateRes.statusCode, 201);
+    const privatePost = privateRes.json();
+
+    // Escrita exige login -> 401
+    const unauthComment = await app.inject({
+      method: 'POST',
+      url: `/posts/${publicPost.id}/comments`,
+      payload: { content: 'Sem login' },
+    });
+    assert.equal(unauthComment.statusCode, 401);
+
+    // Terceiro comenta no post público -> 201
+    const createCommentRes = await app.inject({
+      method: 'POST',
+      url: `/posts/${publicPost.id}/comments`,
+      headers: { authorization: `Bearer ${reader.token}` },
+      payload: { content: 'Excelente carta, parabéns!' },
+    });
+    assert.equal(createCommentRes.statusCode, 201);
+    assert.equal(createCommentRes.json().content, 'Excelente carta, parabéns!');
+    assert.equal(createCommentRes.json().author.name, 'Lt Surge');
+
+    // Visitante sem login lê post público e comentários visíveis
+    const anonPostRes = await app.inject({
+      method: 'GET',
+      url: `/posts/${publicPost.id}`,
+    });
+    assert.equal(anonPostRes.statusCode, 200);
+    assert.equal(anonPostRes.json().commentsCount, 1);
+
+    const anonCommentsRes = await app.inject({
+      method: 'GET',
+      url: `/posts/${publicPost.id}/comments`,
+    });
+    assert.equal(anonCommentsRes.statusCode, 200);
+    assert.equal(anonCommentsRes.json().items.length, 1);
+    assert.equal(
+      anonCommentsRes.json().items[0].content,
+      'Excelente carta, parabéns!'
+    );
+
+    // Post PRIVATE nega leitura e escrita de comentários para visitante e terceiro -> 403
+    const anonPrivateComments = await app.inject({
+      method: 'GET',
+      url: `/posts/${privatePost.id}/comments`,
+    });
+    assert.equal(anonPrivateComments.statusCode, 403);
+
+    const readerPrivateComment = await app.inject({
+      method: 'POST',
+      url: `/posts/${privatePost.id}/comments`,
+      headers: { authorization: `Bearer ${reader.token}` },
+      payload: { content: 'Intruso' },
+    });
+    assert.equal(readerPrivateComment.statusCode, 403);
+
+    // Autor lê e comenta no próprio post PRIVATE -> 200 / 201
+    const authorPrivateComment = await app.inject({
+      method: 'POST',
+      url: `/posts/${privatePost.id}/comments`,
+      headers: { authorization: `Bearer ${author.token}` },
+      payload: { content: 'Nota pessoal no meu post' },
+    });
+    assert.equal(authorPrivateComment.statusCode, 201);
+
+    // Quando o autor muda o perfil para PRIVATE, o post público também fica protegido para terceiros e visitantes
+    const visibilityRes = await app.inject({
+      method: 'PATCH',
+      url: '/profiles/me/visibility',
+      headers: { authorization: `Bearer ${author.token}` },
+      payload: { profileVisibility: 'PRIVATE' },
+    });
+    assert.equal(visibilityRes.statusCode, 200);
+
+    const anonAfterPrivateProfile = await app.inject({
+      method: 'GET',
+      url: `/posts/${publicPost.id}`,
+    });
+    assert.equal(anonAfterPrivateProfile.statusCode, 403);
+
+    const readerCommentsAfterPrivateProfile = await app.inject({
+      method: 'GET',
+      url: `/posts/${publicPost.id}/comments`,
+      headers: { authorization: `Bearer ${reader.token}` },
+    });
+    assert.equal(readerCommentsAfterPrivateProfile.statusCode, 403);
+
+    const readerLikeAfterPrivateProfile = await app.inject({
+      method: 'POST',
+      url: `/posts/${publicPost.id}/likes`,
+      headers: { authorization: `Bearer ${reader.token}` },
+    });
+    assert.equal(readerLikeAfterPrivateProfile.statusCode, 403);
   });
 });

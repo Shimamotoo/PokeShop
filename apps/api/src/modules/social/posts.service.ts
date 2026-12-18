@@ -1,11 +1,15 @@
 import {
   ALLOWED_PHOTO_MIME_TYPES,
   MAX_PHOTO_SIZE_BYTES,
+  MAX_POST_COMMENT_LENGTH,
   MAX_POST_CONTENT_LENGTH,
   MAX_POST_PHOTOS,
   type AllowedPhotoMimeType,
+  type CreatePostCommentInput,
   type CreatePostInput,
   type ListPostsQuery,
+  type PostCommentView,
+  type PostLikeResponse,
   type PostView,
   type PostVisibility,
   type PresignUploadRequest,
@@ -17,8 +21,10 @@ import type {
 } from '../listings/s3-storage.provider.js';
 import type {
   PostsRepository,
+  StoredPostComment,
   StoredPostRecord,
 } from './posts.repository.js';
+import { assert } from 'node:console';
 
 export class PostError extends Error {
   constructor(
@@ -170,7 +176,8 @@ export async function requestPostPhotoUploadPresign(
 
 export async function toPostView(
   post: StoredPostRecord,
-  s3Storage: S3StorageProvider
+  s3Storage: S3StorageProvider,
+  likedByMe = false
 ): Promise<PostView> {
   const photos = await Promise.all(
     post.photos.map(async (photo) => {
@@ -208,6 +215,9 @@ export async function toPostView(
         status: post.linkedListing.status,
       }
       : null,
+    likesCount: post.likesCount,
+    commentsCount: post.commentsCount,
+    likedByMe,
   };
 }
 
@@ -271,7 +281,7 @@ export async function publishPost(
     photoKeys: normalizedPhotoKeys,
   });
 
-  return toPostView(created, s3Storage);
+  return toPostView(created, s3Storage, false);
 }
 
 export async function listPosts(
@@ -308,8 +318,20 @@ export async function listPosts(
           record.author.profileVisibility === 'PUBLIC'
       );
 
+  const likedPostIds =
+    requesterUserId !== null && visibleRecords.length > 0
+      ? new Set(
+          await repository.findLikedPostIds(
+            requesterUserId,
+            visibleRecords.map((record) => record.id)
+          )
+        )
+      : new Set<string>();
+
   return Promise.all(
-    visibleRecords.map((record) => toPostView(record, s3Storage))
+    visibleRecords.map((record) =>
+      toPostView(record, s3Storage, likedPostIds.has(record.id))
+    )
   );
 }
 
@@ -333,7 +355,138 @@ export async function getPostDetails(
     requesterUserId
   );
 
-  return toPostView(post, s3Storage);
+  const likedIds =
+    requesterUserId !== null
+      ? await repository.findLikedPostIds(requesterUserId, [post.id])
+      : [];
+
+  return toPostView(post, s3Storage, likedIds.includes(post.id));
+}
+
+function toPostCommentView(comment: StoredPostComment): PostCommentView {
+  return {
+    id: comment.id,
+    postId: comment.postId,
+    authorId: comment.authorId,
+    content: comment.content,
+    createdAt: comment.createdAt.toISOString(),
+    updatedAt: comment.updatedAt.toISOString(),
+    author: {
+      id: comment.author.id,
+      name: comment.author.name,
+    },
+  };
+}
+
+async function applyPostLikeAction(
+  postId: string,
+  requesterUserId: string,
+  action: 'like' | 'unlike',
+  repository: PostsRepository
+): Promise<PostLikeResponse> {
+  const post = await repository.findById(postId);
+  if(!post){
+    throw new PostError("Post não encontrado", 404)
+  }
+
+  assertCanAccessPost(
+    {
+      authorId: post.authorId,
+      visibility: post.visibility,
+      authorProfileVisibility: post.author.profileVisibility,
+    },
+    requesterUserId
+  );  
+  
+  if(action === "like"){ 
+    await repository.likePost(postId, requesterUserId)
+  } else {
+    await repository.unlikePost(postId, requesterUserId) 
+  }
+
+  const likesCount = await repository.countLikes(postId);
+
+  return{
+    postId,
+    likedByMe: action === "like",
+    likesCount
+  }
+}
+
+export async function likePost(
+  postId: string,
+  requesterUserId: string,
+  repository: PostsRepository
+): Promise<PostLikeResponse> {
+  return applyPostLikeAction(postId, requesterUserId, 'like', repository);
+}
+
+export async function unlikePost(
+  postId: string,
+  requesterUserId: string,
+  repository: PostsRepository
+): Promise<PostLikeResponse> {
+  return applyPostLikeAction(postId, requesterUserId, 'unlike', repository);
+}
+
+export async function createPostComment(
+  postId: string,
+  requesterUserId: string,
+  input: CreatePostCommentInput,
+  repository: PostsRepository
+): Promise<PostCommentView> {
+  const normalizedContent = input.content.trim();
+  if (!normalizedContent || normalizedContent.length > MAX_POST_COMMENT_LENGTH) {
+    throw new PostError(
+      'O comentário é obrigatório e deve ter no máximo 1000 caracteres.',
+      400
+    );
+  }
+
+  const post = await repository.findById(postId);
+  if (!post) {
+    throw new PostError('Post não encontrado.', 404);
+  }
+
+  assertCanAccessPost(
+    {
+      authorId: post.authorId,
+      visibility: post.visibility,
+      authorProfileVisibility: post.author.profileVisibility,
+    },
+    requesterUserId
+  );
+
+  const created = await repository.createComment({
+    postId,
+    authorId: requesterUserId,
+    content: normalizedContent,
+  });
+
+  return toPostCommentView(created);
+}
+
+export async function listPostComments(
+  postId: string,
+  requesterUserId: string | null,
+  repository: PostsRepository
+): Promise<PostCommentView[]> {
+  const post = await repository.findById(postId);
+  if (!post) {
+    throw new PostError('Post não encontrado.', 404);
+  }
+
+  assertCanAccessPost(
+    {
+      authorId: post.authorId,
+      visibility: post.visibility,
+      authorProfileVisibility: post.author.profileVisibility,
+    },
+    requesterUserId
+  );
+
+  const comments = await repository.findCommentsByPostId(postId);
+  return comments.map(toPostCommentView);
 }
 
 export async function authorizeAndSignPostMediaRead(
